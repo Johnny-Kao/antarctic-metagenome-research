@@ -45,7 +45,7 @@
 | 研究基礎論文 | 已取得全文供審查；完整實際執行腳本尚未取得 | [Song et al., DOI 10.1099/mgen.0.001847](https://doi.org/10.1099/mgen.0.001847) |
 | 原作者基因組與功能註釋 | 五個原始 release 壓縮檔已下載、比對 SHA-256，並鏡像 | [source release](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/source-dsmdao-v1)；[成功 run](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50465540610) |
 | MAG 內容 | 已解析 186 個非空 FASTA 並記錄 contig 數、長度、N50、GC 和 SHA-256；未評估完整度、污染或分類 | [盤點結果](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/baseline-mag-inventory-v1)；品質 NOT TESTED |
-| 原始定序 reads | 34/34 normalized SRA 首次取得、獨立重組及驗證 PASS；ENA 原始 FASTQ 尚未取得 | [SRA 清單](data/manifests/normalized-sra-releases-20261220.tsv)；[獨立驗證](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531078675) |
+| 原始定序 reads | 34/34 normalized SRA 首次取得、獨立重組及驗證 PASS；ENA FASTQ 1/50 首次取得，其餘 49 檔批次執行中 | [SRA 清單](data/manifests/normalized-sra-releases-20261220.tsv)；[獨立驗證](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531078675) |
 | 原始資料規模 | ENA 登記壓縮 FASTQ 合計約 184.76 GB（十進位）；不是已下載大小，不含工作檔 | [acquisition checkpoint](research/2026-12-19-acquisition-checkpoint.md) |
 | 样本與 run 的關係 | 9 組海水 run 的原始檔名分別標 R1/R2、每組 read count 相同；各自登記為 PAIRED experiment，全部共用一個廣義 BioSample | metadata 強烈支持配對；FASTQ 讀段 ID／順序尚未驗證 |
 | 新物種或候選 | 未執行分析；尚無候選 | NOT IDENTIFIED |
@@ -191,8 +191,8 @@
 
 ## 8. 當前下一步
 
-**Phase 1／2：** 34 個 normalized SRA 均完成首次下載、上傳分片 digest 檢查，以及從 GitHub 獨立重新下載、重組、SHA-256 和 vdb-validate 驗證：[run 50531078675](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531078675)。這些 SRA 不等於 ENA FASTQ；ENA FASTQ 尚未取得，兩檔重試見 [run 50539862693](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50539862693)，須核對即時結果。三組樣本僅比對前 10,000 組讀段標頭。作者補充表取得失敗，待尋找可用來源。
+**Phase 1／2：** 34 個 normalized SRA 均完成首次下載、上傳分片 digest 檢查，以及從 GitHub 獨立重新下載、重組、SHA-256 和 vdb-validate 驗證：[run 50531078675](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531078675)。這些 SRA 不等於 ENA FASTQ；ENA FASTQ 共 50 個檔案，1 個已首次取得並通過 ENA MD5；其餘 49 個見 [run 50548477345](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50548477345)，須核對即時結果。獨立重組驗證見 [run 50548520482](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50548520482)。三組樣本僅比對前 10,000 組讀段標頭。作者補充表取得失敗，待尋找可用來源。
 
 **Phase 3／5：** 作者 186 個 MAG 的描述性盤點完成；[六個 MAG 的 CheckM2 品質試驗](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531273477)成功，三個內建控制符合預設容差。[結果與校驗資料](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/checkm2-six-mag-pilot-v1)和六個數值見 [checkpoint](research/2026-12-20-sra-verification-and-checkm2.md)。試驗估計不等於實驗驗證，也不判定物種；六個 MAG 並非代表性樣本。
 
-下一步：核對 ENA FASTQ 試下載並依結果逐批取得和驗證；補齊原作者方法與表格，設計具日期和版本的分類比對與完整 MAG 品質評估。H1–H3 尚未測試，沒有已識別的新物種候選。
+下一步：核對 49 個 ENA FASTQ 批次任務與獨立重組驗證，處理缺檔及失敗；補齊原作者方法與表格，設計具日期和版本的分類比對與完整 MAG 品質評估。H1–H3 尚未測試，沒有已識別的新物種候選。
