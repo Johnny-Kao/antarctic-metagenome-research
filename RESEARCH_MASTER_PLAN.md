@@ -189,6 +189,6 @@
 
 ## 8. 當前下一步
 
-**Phase 1／2：** 以 FASTQ 實際檔案與 checksum 驗證海水 run 的 R1/R2 內容、讀段 ID 和順序；繼續交叉核對原始研究補充資料、環境資訊與各來源再分發條件。ENA 對三個 Prydz Bay run 登記 HiSeq 2000，論文寫 NovaSeq 6000，實際儀器 UNKNOWN；不可擅自選定。再依儲存與來源條件推進可恢復的原始 reads 取得。
+**Phase 1／2：** 正在以第一組 A3-09-300m 的兩個 FASTQ 進行原始 ENA MD5、前 10,000 組讀段 ID 與分片 GitHub Release 保存試驗：[run 50470274888](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50470274888)，執行 HEAD `e4084c5e5b203fe67435a60d322cbae70521c3de`；先回讀實際結果與 release，不能假定成功，前 10,000 條不代表全量配對驗證。繼續交叉核對原始研究補充資料、環境資訊與各來源再分發條件。ENA 對三個 Prydz Bay run 登記 HiSeq 2000，論文寫 NovaSeq 6000，實際儀器 UNKNOWN；不可擅自選定。依試驗結果推進可恢復的其他原始 reads 取得。
 
 最近更新：已核對 34 個 run 的主要 ENA 登記並檢查原作者 MAG 壓縮檔目錄；原始 FASTQ 尚未下載或校驗，尚未執行物種分析或發現候選。詳見 [Phase 1 audit](research/2026-12-19-phase1-source-layout-audit.md)。
