@@ -34,3 +34,8 @@ Dutta et al. selected 48 samples based in part on prior 16S unclassified abundan
 - Evaluate ACE candidate/control design across comparable fractions and depth; document one bottom-water sample and confounding, no unsupported probability or discovery claim.
 - Track Song existing independent FASTQ work separately via live [batch 50548477345](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50548477345).
 - Compare candidate genomes to Palmer/Song/GTDB/NCBI and independent samples only when appropriate DNA analysis is performed. No ACE/Palmer DNA sequence downloaded or analyzed in this mapping stage, no new species candidate identified.
+
+
+## Palmer candidate depth groups
+
+Using the published sample-map TSV, grouping solely by identical recorded calendar date plus exact parsed latitude/longitude yields six groups with more than one reported depth. The resulting [Palmer candidate groups](../data/manifests/palmer-candidate-depth-groups-20261220.tsv) enumerate associated sample/run IDs. This simple grouping does not prove same cast, contemporaneous sampling, sample independence, comparability or movement of matter; original authors' Supplement S1 and primary records still need review. Grouping calculation filtered Palmer rows with nonempty date, latitude, longitude and depth; the distinct depth criterion is >1. One example 2020-01-12 at -64.609283, -68.293367 contains recorded depths 0, 18, 38, 50, 65, 100 and 275 m. Differing sequencing depths or associated methods require adjustment before comparison. No new samples or DNA have been downloaded.
