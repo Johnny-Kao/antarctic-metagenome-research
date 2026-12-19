@@ -1,0 +1,91 @@
+name: CheckM2 six-MAG quality pilot
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pilot:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      IMAGE: quay.io/biocontainers/checkm2:1.1.0--pyh7e72e81_1
+    steps:
+      - name: Prepare verified input and reference database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/genomes work/db work/results
+          df -h .
+          free -h
+          curl -fsSL --retry 3 -o work/mags.tar.gz https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/download/source-dsmdao-v1/dereplicated_genomes_50_10.tar.gz
+          printf '%s\n' '6d2f8c8ddbcea87bc9a9664f848f986578fc6e8ca259af24178e26992dd89278  work/mags.tar.gz' | sha256sum -c
+          tar -xzf work/mags.tar.gz -C work/genomes --strip-components=1 \
+            dereplicated_genomes_50_10/sample1_bin_5.fasta \
+            dereplicated_genomes_50_10/sample2_bin_2.fasta \
+            dereplicated_genomes_50_10/sample3_bin_2.fasta \
+            dereplicated_genomes_50_10/SRR10156263_bin_1.fasta \
+            dereplicated_genomes_50_10/SRR10912856_bin_1.fasta \
+            dereplicated_genomes_50_10/SRR10912858_bin_4.fasta
+          sha256sum work/genomes/*.fasta > work/results/input-sha256.txt
+          curl -fL --retry 6 --retry-all-errors --retry-delay 3 --connect-timeout 30 -o work/checkm2-database.tar.gz https://zenodo.org/api/records/14897628/files/checkm2_database.tar.gz/content
+          printf '%s\n' '07c10655620843b517d0df0c160d911f  work/checkm2-database.tar.gz' | md5sum -c
+          sha256sum work/checkm2-database.tar.gz > work/results/database-sha256.txt
+          tar -xzf work/checkm2-database.tar.gz -C work/db
+          dbfile=$(python3 -c 'from pathlib import Path; xs=list(Path("work/db").rglob("uniref100.KO.1.dmnd")); assert len(xs)==1, xs; print(xs[0].relative_to("work"))')
+          printf '%s\n' "$dbfile" > work/db-path.txt
+      - name: Record software and run bundled controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" --format '{{json .RepoDigests}}' > work/results/image-digests.json
+          docker run --rm --entrypoint checkm2 "$IMAGE" --version 2>&1 | tee work/results/checkm2-version.txt
+          docker run --rm --entrypoint diamond "$IMAGE" version 2>&1 | tee work/results/diamond-version.txt
+          python3 -c 'from pathlib import Path; assert "2.1.11" in Path("work/results/diamond-version.txt").read_text(), "Reference DB explicitly specifies DIAMOND 2.1.11"'
+          dbfile=$(<work/db-path.txt)
+          docker run --rm --memory 6g --cpus 2 -v "$GITHUB_WORKSPACE/work:/work" --workdir /work --entrypoint checkm2 "$IMAGE" testrun --threads 2 --lowmem --database_path "/work/$dbfile" 2>&1 | tee work/results/testrun.log
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path("work/results/testrun.log").read_text()
+          expected={"TEST1":(100.0,0.76),"TEST2":(98.96,0.21),"TEST3":(98.77,0.50)}
+          for name,(comp,cont) in expected.items():
+              m=re.search(r"(?m)^\s*"+name+r"\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)",s)
+              if not m:
+                  raise SystemExit(f"Missing test control {name}")
+              if abs(float(m.group(1))-comp)>3 or abs(float(m.group(2))-cont)>3:
+                  raise SystemExit(f"Test control outside predefined tolerance: {name} {m.groups()}")
+          print("All three test controls within 3 percentage points of official reported expectations.")
+          PY
+      - name: Evaluate six selected MAGs
+        shell: bash
+        run: |
+          set -euo pipefail
+          dbfile=$(<work/db-path.txt)
+          docker run --rm --memory 6g --cpus 2 -v "$GITHUB_WORKSPACE/work:/work" --workdir /work --entrypoint checkm2 "$IMAGE" predict --threads 2 --lowmem --input /work/genomes --extension fasta --output-directory /work/output --database_path "/work/$dbfile"
+          python3 - <<'PY'
+          import csv, math, shutil
+          from pathlib import Path
+          p=Path("work/output/quality_report.tsv")
+          with p.open() as f:
+              rows=list(csv.DictReader(f, delimiter="\t"))
+          if len(rows)!=6 or len({r["Name"] for r in rows})!=6:
+              raise SystemExit("Expected six distinct MAG results")
+          for r in rows:
+              for col in ("Completeness", "Contamination"):
+                  n=float(r[col])
+                  if not math.isfinite(n) or not 0<=n<=100:
+                      raise SystemExit(f"Invalid {col} for {r['Name']}: {n}")
+          shutil.copy2(p, "work/results/quality_report.tsv")
+          shutil.copy2("work/output/checkm2.log", "work/results/checkm2.log")
+          print(f"Validated report structure for {len(rows)} genomes.")
+          PY
+      - name: Preserve pilot results
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=checkm2-six-mag-pilot-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry."; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "CheckM2 quality pilot for six dsMDAO MAGs" --notes "Predefined six-genome non-random pilot; independent CheckM2 v1.1.0 estimates, not experimentally validated genome quality and not a species-novelty assessment. Input: Song et al. 2026 DOI 10.1099/mgen.0.001847; CheckM2 database v3 DOI 10.5281/zenodo.14897628. Test-control logs, software identity and input/reference checksums included."
