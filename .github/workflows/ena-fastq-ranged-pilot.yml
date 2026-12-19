@@ -1,0 +1,99 @@
+name: ENA FASTQ bounded-range pilot
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  download:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - run: SRR10912861
+            size: 3906238224
+            md5: de910c8fdf5847a8df835f42809b85d5
+            path: SRR109/061/SRR10912861/SRR10912861.fastq.gz
+          - run: SRR10912860
+            size: 4379961721
+            md5: 6a86ec1400a679dc7547600ce1fdbc21
+            path: SRR109/060/SRR10912860/SRR10912860.fastq.gz
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ matrix.run }}
+      EXPECTED_SIZE: ${{ matrix.size }}
+      EXPECTED_MD5: ${{ matrix.md5 }}
+      FILE_PATH: ${{ matrix.path }}
+    steps:
+      - name: Download bounded byte ranges
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          cd work
+          df -h .
+          tag="ena-fastq-$RUN"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; inspect it before retrying." >&2
+            exit 1
+          fi
+          url="https://ftp.sra.ebi.ac.uk/vol1/fastq/$FILE_PATH"
+          offset=0
+          block=67108864
+          while (( offset < EXPECTED_SIZE )); do
+            end=$((offset + block - 1))
+            if (( end >= EXPECTED_SIZE )); then end=$((EXPECTED_SIZE - 1)); fi
+            expected=$((end - offset + 1))
+            success=0
+            for attempt in {1..8}; do
+              rm -f range.tmp headers.tmp
+              echo "Request $RUN bytes $offset-$end attempt $attempt"
+              if curl --silent --show-error --fail --location --connect-timeout 25 --max-time 240 --max-filesize "$block" --range "$offset-$end" -D headers.tmp -o range.tmp "$url"; then
+                if python3 - "$offset" "$end" "$EXPECTED_SIZE" "$expected" <<'PY'
+          import os,re,sys
+          start,end,total,size=map(int,sys.argv[1:])
+          h=open("headers.tmp",encoding="latin1").read()
+          matches=re.findall(r"(?im)^content-range:\s*bytes\s+(\d+)-(\d+)/(\d+)\s*$",h)
+          if not matches or tuple(map(int,matches[-1]))!=(start,end,total) or os.path.getsize("range.tmp")!=size:
+              raise SystemExit("Unexpected range response or byte count")
+          PY
+                then success=1; break; fi
+              fi
+              sleep 3
+            done
+            if (( success != 1 )); then echo "Range failed after bounded retries" >&2; exit 1; fi
+            cat range.tmp >> "$RUN.fastq.gz"
+            offset=$((end + 1))
+          done
+          rm -f range.tmp headers.tmp
+          printf '%s  %s\n' "$EXPECTED_MD5" "$RUN.fastq.gz" | tee ena-md5.txt | md5sum -c
+          sha256sum "$RUN.fastq.gz" > original-sha256.txt
+          gzip -t "$RUN.fastq.gz"
+      - name: Split, publish, and check uploaded digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          tag="ena-fastq-$RUN"
+          split -b 1900000000 -d -a 3 "$RUN.fastq.gz" "$RUN.fastq.gz.part"
+          sha256sum "$RUN".fastq.gz.part* > parts-sha256.txt
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "ENA FASTQ $RUN" --notes "ENA FASTQ from PRJNA588686, Cao et al. DOI 10.1186/s40168-020-00826-9; original ENA MD5 checked before splitting. This does not establish identity to the file originally submitted by the author. Reassemble parts in order and verify ENA MD5 and SHA-256."
+          gh release upload "$tag" "$RUN".fastq.gz.part* ena-md5.txt original-sha256.txt parts-sha256.txt
+          gh release view "$tag" --json assets > release-assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected={}
+          for line in Path("parts-sha256.txt").read_text().splitlines():
+              digest,name=line.split(maxsplit=1)
+              expected[name.strip()]="sha256:"+digest
+          assets={a["name"]:a.get("digest") for a in json.loads(Path("release-assets.json").read_text())["assets"]}
+          for name,digest in expected.items():
+              if assets.get(name)!=digest:
+                  raise SystemExit(f"Uploaded digest mismatch: {name}")
+          print(f"Verified {len(expected)} uploaded part digests")
+          PY
+          gh release edit "$tag" --draft=false
