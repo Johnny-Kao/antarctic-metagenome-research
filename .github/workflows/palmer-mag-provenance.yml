@@ -1,0 +1,22 @@
+name: Map published Palmer MAG provenance
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  provenance:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve and link primary archive records
+        run: python3 scripts/map_palmer_published_mags.py
+      - name: Publish provenance evidence
+        run: |
+          set -euo pipefail
+          tag=palmer-published-mag-provenance-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry." >&2; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "Palmer published MAG provenance" --notes "Published Palmer MAGs, not newly discovered genomes. Links are based on archive derived-from BioSample metadata and ENA run metadata; unknowns remain unresolved."
