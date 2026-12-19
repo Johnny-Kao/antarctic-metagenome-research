@@ -55,7 +55,7 @@
 - 新增的 3 個 Prydz Bay run： [PRJNA1267735 ENA manifest](data/manifests/PRJNA1267735-ena-filereport.tsv)。
 - 原研究列出的 13 個公開沉積物 run： [PRJNA573088 ENA manifest](data/manifests/PRJNA573088-ena-filereport.tsv)。
 - 原研究列出的 18 個公開海水 run： [PRJNA588686 selected-runs ENA manifest](data/manifests/PRJNA588686-selected-runs-ena-filereport.tsv)。
-- 最新恢復紀錄：[Phase 1 and pilot checkpoint](research/2026-12-19-phase1-and-pilot-checkpoint.md)；讀取時必須重新核對 workflow 即時狀態。\n- 最新資料來源與布局審查：[Phase 1 audit](research/2026-12-19-phase1-source-layout-audit.md)。三批完整 layout 清單見 data/manifests/*layout-20261219.tsv；注意兩個海水 run 的 R1/R2 關係仍需實際 FASTQ 驗證。\n- 第一輪觀察與原始假設：[initial investigation](research/2026-12-19-initial-investigation.md)。該檔是建立當日的歷史快照；其中「尚未下載基因組」已被本節和 acquisition checkpoint 更新。
+- 最新恢復紀錄：[SRA transfer and MAG inventory checkpoint](research/2026-12-19-sra-transfer-and-mag-inventory.md)；讀取時必須重新核對 workflow 即時狀態。\n- 最新資料來源與布局審查：[Phase 1 audit](research/2026-12-19-phase1-source-layout-audit.md)。三批完整 layout 清單見 data/manifests/*layout-20261219.tsv；注意兩個海水 run 的 R1/R2 關係仍需實際 FASTQ 驗證。\n- 第一輪觀察與原始假設：[initial investigation](research/2026-12-19-initial-investigation.md)。該檔是建立當日的歷史快照；其中「尚未下載基因組」已被本節和 acquisition checkpoint 更新。
 - 官方 BioProject、ENA 的來源紀錄及原文表格必須交叉核對；manifest 是查得的 metadata，不是已取得的資料檔。
 
 ## 4. 研究階段與完成條件
