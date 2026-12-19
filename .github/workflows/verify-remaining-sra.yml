@@ -1,0 +1,47 @@
+name: Independently verify remaining SRA archives
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  validate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        run: [SRR10912858, SRR10912859, SRR10912876, SRR10912877, SRR10912867, SRR10912868, SRR10912874, SRR10912875, SRR10912856, SRR10912857, SRR10912865, SRR10912866, SRR10156275, SRR10156274, SRR10156270, SRR10156269, SRR10156268, SRR10156267, SRR10156266, SRR10156265, SRR10156264, SRR10156263, SRR10156273, SRR10156272, SRR10156271, SRR33709165, SRR33709164, SRR33709163]
+    env:
+      RUN_ACCESSION: ${{ matrix.run }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Install validation software
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit
+          vdb-validate --version
+      - name: Independently redownload and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir work results
+          gh release download "normalized-sra-$RUN_ACCESSION" --dir work
+          (
+            cd work
+            sha256sum -c parts-sha256.txt | tee ../results/parts-check.log
+            cat "$RUN_ACCESSION".sra.part* > "$RUN_ACCESSION.sra"
+            sha256sum -c original-sha256.txt | tee ../results/reassembly-check.log
+            vdb-validate "$RUN_ACCESSION.sra" > ../results/vdb-validate.log 2>&1
+            vdb-dump "$RUN_ACCESSION.sra" --info > ../results/vdb-info.txt
+          )
+          vdb-validate --version > results/tool-version.txt 2>&1
+      - name: Preserve independent verification evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="independent-verify-$RUN_ACCESSION"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Existing release; inspect before retry."; exit 1; fi
+          gh release create "$tag" results/* --target "$GITHUB_SHA" --title "Independent SRA verification: $RUN_ACCESSION" --notes "Fresh runner retrieved the normalized SRA release for $RUN_ACCESSION, checked chunk and reconstructed SHA-256, and ran vdb-validate. This is integrity validation of a normalized SRA object, not identity with source FASTQ bytes, nor a full paired-read audit. See source release for original study attribution."
