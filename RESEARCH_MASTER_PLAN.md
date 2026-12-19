@@ -195,4 +195,4 @@
 
 **Phase 3／5：** 作者 186 個 MAG 的描述性盤點完成；[六個 MAG 的 CheckM2 品質試驗](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531273477)成功，三個內建控制符合預設容差。[結果與校驗資料](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/checkm2-six-mag-pilot-v1)和六個數值見 [checkpoint](research/2026-12-20-sra-verification-and-checkm2.md)。試驗估計不等於實驗驗證，也不判定物種；六個 MAG 並非代表性樣本。
 
-下一步：核對 49 個 ENA FASTQ 批次任務與獨立重組驗證，處理缺檔及失敗；補齊原作者方法與表格，設計具日期和版本的分類比對與完整 MAG 品質評估。H1–H3 尚未測試，沒有已識別的新物種候選。
+下一步：核對 49 個 ENA FASTQ 批次任務與獨立重組驗證，處理缺檔及失敗；依 [資料適用性審查](research/2026-12-20-dataset-suitability-audit.md) 核對 ACE（PRJEB83083）與其他候選資料的樣本 metadata、重疊和代表性，先選小規模比較，再決定擴充；補齊原作者方法與表格，設計具日期和版本的分類比對與完整 MAG 品質評估。H1–H3 尚未測試，沒有已識別的新物種候選。
