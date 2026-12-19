@@ -1,0 +1,30 @@
+# Antarctic marine DNA data discovery — 2026-12-20
+
+Scope: public data discovery and primary source checks. This is not an exhaustive census, downloaded DNA analysis, estimate of discovery probabilities, or proof that any unclassified genome is a new species. Do not add counts across projects without checking underlying samples and overlap.
+
+## ACE — sample-to-DNA mapping found
+
+Faure et al., https://doi.org/10.1038/s41467-026-69584-w ; raw sequencing project https://www.ncbi.nlm.nih.gov/bioproject/PRJEB83083/ . 218 shotgun metagenomes, 34 stations, 4–3800 m, austral summer 2016–17; multiple sample fractions, not 218 independent stations or years.
+
+The authors' Zenodo record https://doi.org/10.5281/zenodo.14181291 explicitly contains `ACEsamples_CorrespondanceTable.xlsx`, 26,438 bytes, published MD5 26e98f83e673ea274d207066cd67403a. It maps sample IDs to BioSamples and ENA experiment/run codes. License as indicated in Zenodo record CC BY 4.0; attribute Faure et al. [Crosswalk retrieval workflow 50553144172](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50553144172), workflow HEAD e6644be0ecfe33de40a7e5a873d596b23d4bf3b8, was in progress at this checkpoint. Inspect run and release [ace-sample-crosswalk-v1](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/ace-sample-crosswalk-v1) before claiming acquisition or content. Workflow verifies Zenodo MD5 and exports sheets; preserve the XLSX because an export may omit notes/formatting.
+
+Concrete verified example, not a selected scientific priority: BioSample https://www.ncbi.nlm.nih.gov/biosample/SAMEA117376800 reports 2017-01-09, 150 m, 0.2–3 µm, station ACE1-19, event ACE1-318, latitude -53.1272, longitude 81.73741. https://www.ncbi.nlm.nih.gov/sra/ERX13428327 links it to experiment ERX13428327 and run ERR14025361, paired metagenomic WGS, 150,695,616 spots. These are source metadata only: the read file has NOT been downloaded or quality checked. Do not conflate this illustrative sample with the paper's 3460 m bottom-water sample or Mertz; independent ecological selection still required.
+
+Other Zenodo objects include ACE_Unigenes_catalog.fa.gz (~16.8 GB), SO-RGC.fa.gz (~12.4 GB) and contig_GTDBlineage_kraken.tsv.gz (~0.916 GB), as catalogued by Zenodo API; they are published processed sequence/annotation results, not automatically raw reads or verified bacterial genomes. No bulk ACE data downloaded by this discovery step.
+
+Environmental metadata and reported code: https://github.com/EmileFaure/ACE_gene_centric_scripts ; https://doi.org/10.1038/s41467-026-69584-w . Paper notes 56 possible measured variables for CTD samples, missing values and imputation; only a subset applies to each sample. Need actual source metadata and identify measured vs imputed. Coordinates, fraction and depth alone do not establish particle sinking, flux or causal links.
+
+## Additional candidate datasets
+
+- Palmer LTER, Dutta et al. (2023), https://doi.org/10.3389/fmicb.2023.1168507 and https://www.ncbi.nlm.nih.gov/bioproject/PRJNA894514/ : 48 selected western Antarctic Peninsula water samples shotgun sequenced and 137 dereplicated published MAGs. The broader Palmer LTER is long-term; this 48-sample study's own date/season/station coverage and repeated sampling must be verified before treating it as a time series. 137 previously published MAGs are prior art, not our discoveries.
+- Cao et al. (2020), https://doi.org/10.1186/s40168-020-00826-9 and https://www.ncbi.nlm.nih.gov/bioproject/PRJNA588686/ : 60 polar samples across both poles, including nine Antarctic deep and 12 Antarctic surface in the groupings cited at https://pmc.ncbi.nlm.nih.gov/articles/PMC8520302/. The nine deep samples are already included in Song dataset: avoid double-counting. Surface sample run crosswalk still unknown.
+- SCALE winter sea ice and seawater, https://doi.org/10.1128/mra.01298-24 : two ice cores and two surface seawater samples, 7 published MAGs; raw sequencing PRJNA1192238, genome assemblies PRJNA1167212. Complements winter/ice but limited sample count.
+- Kerguelen, https://doi.org/10.1186/s40168-023-01600-3 : two stations visited on spring 2016 and late-summer 2018 cruises; metagenome work reported 133 MAGs and 285–339 million reads per metagenome, plus RNA/protein data. Deep reads may help assembly, but sequencing and MAG count are author-reported, and source DNA accession, raw availability, season/station correspondence and overlap must be verified before selection. Kerguelen subantarctic surface water is not Antarctic seabed.
+- Existing Song dsMDAO, https://doi.org/10.1099/mgen.0.001847 : 25 combined seawater and seabed samples, 186 published MAGs. We have 34 normalized SRA runs and are separately acquiring 50 ENA FASTQ; live batch state is authoritative. These are not 34 independent biological samples.
+
+## Next selection and quality checks
+
+1. Check retrieval workflow status and verified crosswalk output; inspect actual columns, sheets, IDs and counts before deriving a sample table.
+2. Retrieve corresponding ENA metadata and CTD environmental sources, track versions and missing/imputed data, compare IDs. Identify actual same-event depth and size-fraction combinations, and candidate controls; no assumed linkage between surface and seabed.
+3. For Palmer and Cao enumerate run mappings, dates, sampling protocol and overlap; avoid treating 48 historic samples as continuous time series without evidence.
+4. Make a short list based on ecological contrasts, genome reconstruction potential (coverage/quality), independent validation, and prior literature/database coverage. Include exclusion reasons and uncertainties. Establish budget and no-cost remote computation; no automatic whole ACE download.
