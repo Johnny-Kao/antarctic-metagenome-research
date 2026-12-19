@@ -1,0 +1,37 @@
+name: Acquire source MAG data
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Download and verify source assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir inputs
+          base=https://github.com/xielisos567/dsMDAO_MAGs/releases/download/v1.0.0
+          for name in dereplicated_genomes_50_10.tar.gz eggnog.tar.gz kofam.tar.gz abricate_vfdb.tar.gz result_dbcan.tar.gz; do
+            curl --fail --location --retry 3 --output "inputs/$name" "$base/$name"
+          done
+          cd inputs
+          sha256sum -c <<'CHECKSUMS'
+          6d2f8c8ddbcea87bc9a9664f848f986578fc6e8ca259af24178e26992dd89278  dereplicated_genomes_50_10.tar.gz
+          470968de6b3b61cb7cc4585243412c8e55f130c4af04ee83490c9c00c7e5e53f  eggnog.tar.gz
+          2479900ccc5b154d3f5aea219bacc161fa93ebcf473765f3be1e27800e36af6d  kofam.tar.gz
+          7f980a11a79614c68e2f8b73137c97071f97a6bd515b17445aa3785e5d320185  abricate_vfdb.tar.gz
+          2d419fe64428813acf0a2b723b319795ae6a2175c4965a661078b05075dcc801  result_dbcan.tar.gz
+          CHECKSUMS
+          tar -tzf dereplicated_genomes_50_10.tar.gz > genome-archive-contents.txt
+          wc -l genome-archive-contents.txt
+      - name: Store verified source files as a research release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create source-dsmdao-v1 inputs/*.tar.gz inputs/genome-archive-contents.txt --target "$GITHUB_SHA" --title "dsMDAO v1 source data mirror" --notes "Source: https://github.com/xielisos567/dsMDAO_MAGs/releases/tag/v1.0.0 . Song et al., DOI: 10.1099/mgen.0.001847. Source authors describe this dataset as CC BY 4.0. These are original authors' data, not new findings. Digests verified against source release metadata."
