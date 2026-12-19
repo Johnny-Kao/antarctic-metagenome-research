@@ -4,7 +4,7 @@
 >
 > 最後核對：2026-12-19（Asia/Tokyo）。本檔建立前的 main HEAD：`bd61ebd0f81110da33bdd1dbe10eb38ce0fd7bdb`。本檔自身的 commit 以 GitHub 當前紀錄為準，避免自我參照。
 >
-> 狀態：**框架建立；資料取得與來源核對 PARTIAL；科學分析 NOT STARTED；新物種候選 NOT IDENTIFIED。**
+> 狀態：**框架建立；Phase 1 來源核對 PARTIAL；原始 reads 取得 NOT STARTED；科學分析 NOT STARTED；新物種候選 NOT IDENTIFIED。**
 
 ## 1. 目標與研究問題
 
@@ -44,10 +44,10 @@
 | 研究倉庫 | DONE；Public、獨立倉庫 | [GitHub](https://github.com/Johnny-Kao/antarctic-metagenome-research) |
 | 研究基礎論文 | 已取得全文供審查；完整實際執行腳本尚未取得 | [Song et al., DOI 10.1099/mgen.0.001847](https://doi.org/10.1099/mgen.0.001847) |
 | 原作者基因組與功能註釋 | 五個原始 release 壓縮檔已下載、比對 SHA-256，並鏡像 | [source release](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/source-dsmdao-v1)；[成功 run](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50465540610) |
-| MAG 內容 | 原壓縮檔目錄列有 187 條項目；尚未確認實際 FASTA 數量、品質或原論文的 186 個 MAG | NOT TESTED |
+| MAG 內容 | 壓縮檔目錄 187 個項目含 186 個不同 FASTA 路徑，與論文數量一致；未檢驗序列內容或品質 | 檔名數 DONE；品質 NOT TESTED |
 | 原始定序 reads | 34 個 run 的 ENA 檔案資訊已記錄；實際 FASTQ 尚未下載、鏡像或核對 MD5 | NOT DOWNLOADED |
 | 原始資料規模 | ENA 登記壓縮 FASTQ 合計約 184.76 GB（十進位）；不是已下載大小，不含工作檔 | [acquisition checkpoint](research/2026-12-19-acquisition-checkpoint.md) |
-| 样本與 run 的關係 | 論文對部分海水樣本列出兩個 run；ENA 記錄為不同 experiment。實際生物樣本、library 與 read 佈局未核實 | UNRESOLVED；不可假定是 R1/R2 |
+| 样本與 run 的關係 | 9 組海水 run 的原始檔名分別標 R1/R2、每組 read count 相同；各自登記為 PAIRED experiment，全部共用一個廣義 BioSample | metadata 強烈支持配對；FASTQ 讀段 ID／順序尚未驗證 |
 | 新物種或候選 | 未執行分析；尚無候選 | NOT IDENTIFIED |
 
 **來源清單：**
@@ -55,7 +55,7 @@
 - 新增的 3 個 Prydz Bay run： [PRJNA1267735 ENA manifest](data/manifests/PRJNA1267735-ena-filereport.tsv)。
 - 原研究列出的 13 個公開沉積物 run： [PRJNA573088 ENA manifest](data/manifests/PRJNA573088-ena-filereport.tsv)。
 - 原研究列出的 18 個公開海水 run： [PRJNA588686 selected-runs ENA manifest](data/manifests/PRJNA588686-selected-runs-ena-filereport.tsv)。
-- 第一輪觀察與原始假設：[initial investigation](research/2026-12-19-initial-investigation.md)。該檔是建立當日的歷史快照；其中「尚未下載基因組」已被本節和 acquisition checkpoint 更新。
+- 最新資料來源與布局審查：[Phase 1 audit](research/2026-12-19-phase1-source-layout-audit.md)。三批完整 layout 清單見 data/manifests/*layout-20261219.tsv；注意兩個海水 run 的 R1/R2 關係仍需實際 FASTQ 驗證。\n- 第一輪觀察與原始假設：[initial investigation](research/2026-12-19-initial-investigation.md)。該檔是建立當日的歷史快照；其中「尚未下載基因組」已被本節和 acquisition checkpoint 更新。
 - 官方 BioProject、ENA 的來源紀錄及原文表格必須交叉核對；manifest 是查得的 metadata，不是已取得的資料檔。
 
 ## 4. 研究階段與完成條件
@@ -189,6 +189,6 @@
 
 ## 8. 當前下一步
 
-**Phase 1：** 逐一核對原始研究、ENA 與 NCBI 的樣本／library／run 對應，優先釐清 18 個海水 run 的實際佈局；同時檢查三份 manifest 的來源與資料使用條件。將可核實結果與未解問題寫入研究紀錄，再推進 Phase 2 的可恢復取得。
+**Phase 1／2：** 以 FASTQ 實際檔案與 checksum 驗證海水 run 的 R1/R2 內容、讀段 ID 和順序；繼續交叉核對原始研究補充資料、環境資訊與各來源再分發條件。ENA 對三個 Prydz Bay run 登記 HiSeq 2000，論文寫 NovaSeq 6000，實際儀器 UNKNOWN；不可擅自選定。再依儲存與來源條件推進可恢復的原始 reads 取得。
 
-本次只建立計畫；尚未執行新的定序資料下載、物種分析或實驗。
+最近更新：已核對 34 個 run 的主要 ENA 登記並檢查原作者 MAG 壓縮檔目錄；原始 FASTQ 尚未下載或校驗，尚未執行物種分析或發現候選。詳見 [Phase 1 audit](research/2026-12-19-phase1-source-layout-audit.md)。
