@@ -29,3 +29,13 @@ Both jobs of [run 50477488398](https://github.com/Johnny-Kao/antarctic-metagenom
 - [SRR10912860](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/normalized-sra-SRR10912860): 3,142,686,597 bytes in two SRA chunks.
 
 Independent post-upload re-download, reconstruction, second vdb-validate and comparison of the first 10,000 original-format headers are underway in [run 50477981813](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50477981813), HEAD 729cfaa494378adc07915c952e46816311cd14e4. Check actual status and output; it does not perform a full paired-read audit or establish identity to the original ENA FASTQ files. These are two of 34 runs; remaining raw archives have not been acquired.
+
+## Update — independent pilot verification passed; second batch started
+
+[Independent run 50477981813](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50477981813), HEAD 729cfaa494378adc07915c952e46816311cd14e4, completed successfully. On a fresh runner it downloaded the uploaded chunks for SRR10912861 and SRR10912860, verified each part's SHA-256, reconstructed both SRA files, verified the reconstructed SHA-256 against each release manifest, and ran vdb-validate again. Evidence: [validation release](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/pilot-sra-reassembly-validation-v1).
+
+fastq-dump --origfmt yielded 10,000 preview records per run; all 10,000 corresponding header identifiers matched after removing optional /1 or /2 suffixes. This is a bounded preview of normalized SRA, not a full read-order check and not byte equality with ENA's original FASTQ. Full sequence and quality equality to original FASTQ remains NOT TESTED.
+
+After confirming no existing same-name releases, launched [second-batch run 50478339723](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50478339723) on HEAD 6cb2160826c2241161bb6860ea2b7a1dc1e3ca77 for four normalized SRA runs SRR10912878/79 and SRR10912869/70, maximum two jobs in parallel. Each is designed to download NCBI normalized SRA, run vdb-validate, check local split/reassembly and verify uploaded part hashes; results are pending and must be read back. Independent re-download/reassembly and paired-ID preview will still be required for these newly acquired runs. Before retrying, inspect each release including drafts and job state; retries may not overwrite existing assets. None of the remaining 28 runs was launched as part of this batch.
+
+Current decision: the pilot's source path is operational at two-run scope; this does not establish that all other SRA runs will succeed or that the original ENA FASTQ bytes have been archived. No new species candidate identified.
