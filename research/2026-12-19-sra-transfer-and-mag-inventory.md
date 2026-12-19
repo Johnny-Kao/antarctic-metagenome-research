@@ -20,3 +20,12 @@ Repository: Johnny-Kao/antarctic-metagenome-research, main. All run states below
 ## Next
 
 Read live status/logs of both normalized SRA jobs and inspect release assets/digests. Independently reconstruct the uploaded parts and verify the source SHA-256 and vdb-validate output before declaring a mirror complete. If either job fails, inspect partial draft releases before any retry. Establish actual FASTQ conversion and mate-ID correspondence separately. Continue novelty assessment with appropriate validated reference databases and controls.
+
+## Update — pilot SRA acquisitions completed
+
+Both jobs of [run 50477488398](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50477488398) completed successfully. Each downloaded the NCBI normalized SRA, passed vdb-validate, reconstructed the local chunks to the original computed SHA-256 before upload, and compared uploaded chunk digests to the GitHub API. Releases were read back as published:
+
+- [SRR10912861](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/normalized-sra-SRR10912861): 2,749,077,936 bytes in two SRA chunks.
+- [SRR10912860](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/normalized-sra-SRR10912860): 3,142,686,597 bytes in two SRA chunks.
+
+Independent post-upload re-download, reconstruction, second vdb-validate and comparison of the first 10,000 original-format headers are underway in [run 50477981813](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50477981813), HEAD 729cfaa494378adc07915c952e46816311cd14e4. Check actual status and output; it does not perform a full paired-read audit or establish identity to the original ENA FASTQ files. These are two of 34 runs; remaining raw archives have not been acquired.
