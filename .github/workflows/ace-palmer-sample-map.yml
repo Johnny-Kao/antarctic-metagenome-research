@@ -1,0 +1,27 @@
+name: Build ACE and Palmer sample map
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  map:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify ACE crosswalk and build sample map
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          gh release download ace-sample-crosswalk-v1 --pattern sheet-1.tsv --dir work
+          printf '%s\n' 'e2b63eb2b22a4c8fe145fc07becf5f7a275361046b55571a01c5a292b74fc54a  work/sheet-1.tsv' | sha256sum -c
+          python3 scripts/build_ace_palmer_sample_map.py
+      - name: Publish map and source snapshots
+        run: |
+          set -euo pipefail
+          tag=ace-palmer-sample-map-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry." >&2; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "ACE and Palmer sample metadata map" --notes "Derived from ENA public run/sample metadata and Faure et al. ACE crosswalk, DOI 10.5281/zenodo.14181291 (CC BY 4.0). File locations are not downloads. Candidate depth groups are not evidence of physical transport or independent replicate samples. See summary and source snapshots for limits."
