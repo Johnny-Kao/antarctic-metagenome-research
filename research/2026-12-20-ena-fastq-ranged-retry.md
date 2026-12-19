@@ -17,3 +17,16 @@ This is a pilot, not all 34 runs. Current ENA FASTQ complete = 0 until workflow 
 1. Inspect both job statuses and logs at the above run, plus draft and published ena-fastq releases before retries. Confirm MD5/gzip and all parts by actual log and release evidence.
 2. If success, independently re-download/reconstruct and verify MD5, then scale method with manifest-driven controlled batches and recorded per-file status. If failure, inspect precise failed range/transport; investigate alternate legitimate ENA endpoint or protocol. Avoid repeated identical long runs without a diagnosis.
 3. Update master plan and checkpoint with verified results; preserve limits, remaining files and exact HEAD.
+
+
+## Update — pilot outcome and full batch launched
+
+[Run 50539862693](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50539862693) completed with one success and one failure. SRR10912861 (3,906,238,224 bytes) passed ENA MD5 and gzip checks and its three uploaded chunk SHA-256 values matched GitHub API; published [release](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/ena-fastq-SRR10912861). Initial acquisition of 1 of 50 ENA FASTQ files is complete; not yet independently reconstructed. SRR10912860 failed at range 1,073,741,824–1,140,850,687 after eight TLS EOF errors; previously downloaded runner-local chunks were lost. No successful release for SRR10912860 observed.
+
+The three ENA manifests list 34 run accessions and **50 FASTQ files**: 6 + 26 + 18; a run may have multiple FASTQ files. Do not confuse file count with run count.
+
+[Manifest batch 50548477345](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50548477345), workflow commit 02ca854ec296ee0cb36da0c39f1f66821c7518d7, selected the other 49 FASTQ files from the committed manifests (inventory job PASS). It requests 16 MiB ranges, up to 15 retries per range, max 2 concurrent download jobs; checks exact Content-Range, file length, ENA MD5 and gzip before GitHub upload, then compares uploaded part SHA-256 to the GitHub API. At dispatch download jobs were queued; check all pages of the job API (49 plus inventory) and each corresponding release before reporting or retrying. A failure may leave a draft release; incomplete runner-local download ranges do not survive. Bulk downloads have not yet been independently re-downloaded and reconstructed.
+
+[Independent pilot re-download 50548520482](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50548520482), workflow commit 364958be07741b02265f08b3b1955d612cf7ff4b, queued at dispatch; it verifies part SHA-256, reconstructed SHA-256, ENA MD5 and gzip for SRR10912861. Read actual status and evidence release before calling it successful.
+
+Next: inspect live batch jobs across pages and independent verification, preserve successes and failure causes; retry missing files only after checking releases and identifying transport/root cause. Data acquisition does not identify new species.
