@@ -1,0 +1,3 @@
+sample_accession	sample_alias	collection_date	lat	lon	depth	country	isolation_source
+SAMN13674977	Antarctic Polar	2017-01-01	39.3	139.65		Antarctica	seawater
+SAMN13674978	Arctic Polar	2017-01-01	-67.76	-89.29		missing	seawater
