@@ -55,7 +55,7 @@
 - 新增的 3 個 Prydz Bay run： [PRJNA1267735 ENA manifest](data/manifests/PRJNA1267735-ena-filereport.tsv)。
 - 原研究列出的 13 個公開沉積物 run： [PRJNA573088 ENA manifest](data/manifests/PRJNA573088-ena-filereport.tsv)。
 - 原研究列出的 18 個公開海水 run： [PRJNA588686 selected-runs ENA manifest](data/manifests/PRJNA588686-selected-runs-ena-filereport.tsv)。
-- 最新恢復紀錄：[SRA verification and CheckM2 checkpoint](research/2026-12-20-sra-verification-and-checkm2.md)；讀取時必須重新核對 workflow 即時狀態。
+- 最新恢復紀錄：[ENA FASTQ bounded-range retry](research/2026-12-20-ena-fastq-ranged-retry.md)；原 SRA 與 CheckM2 結果見 [checkpoint](research/2026-12-20-sra-verification-and-checkm2.md)。讀取時必須重新核對 workflow 即時狀態。
 - 最新資料來源與布局審查：[Phase 1 audit](research/2026-12-19-phase1-source-layout-audit.md)。三批完整 layout 清單見 data/manifests/*layout-20261219.tsv；注意兩個海水 run 的 R1/R2 關係仍需實際 FASTQ 驗證。
 - 第一輪觀察與原始假設：[initial investigation](research/2026-12-19-initial-investigation.md)。該檔是建立當日的歷史快照；其中「尚未下載基因組」已被本節和 acquisition checkpoint 更新。
 - 官方 BioProject、ENA 的來源紀錄及原文表格必須交叉核對；manifest 是查得的 metadata，不是已取得的資料檔。
@@ -191,8 +191,8 @@
 
 ## 8. 當前下一步
 
-**Phase 1／2：** 34 個 normalized SRA 均完成首次下載、上傳分片 digest 檢查，以及從 GitHub 獨立重新下載、重組、SHA-256 和 vdb-validate 驗證：[run 50531078675](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531078675)。這些 SRA 不等於 ENA 原始 FASTQ，後者尚未取得。三組樣本僅比對前 10,000 組讀段標頭。作者補充表取得失敗，待尋找可用來源。
+**Phase 1／2：** 34 個 normalized SRA 均完成首次下載、上傳分片 digest 檢查，以及從 GitHub 獨立重新下載、重組、SHA-256 和 vdb-validate 驗證：[run 50531078675](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531078675)。這些 SRA 不等於 ENA FASTQ；ENA FASTQ 尚未取得，兩檔重試見 [run 50539862693](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50539862693)，須核對即時結果。三組樣本僅比對前 10,000 組讀段標頭。作者補充表取得失敗，待尋找可用來源。
 
 **Phase 3／5：** 作者 186 個 MAG 的描述性盤點完成；[六個 MAG 的 CheckM2 品質試驗](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531273477)成功，三個內建控制符合預設容差。[結果與校驗資料](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/checkm2-six-mag-pilot-v1)和六個數值見 [checkpoint](research/2026-12-20-sra-verification-and-checkm2.md)。試驗估計不等於實驗驗證，也不判定物種；六個 MAG 並非代表性樣本。
 
-下一步：補齊原作者方法與表格，設計具日期和版本的分類比對與完整 MAG 品質評估。H1–H3 尚未測試，沒有已識別的新物種候選。
+下一步：核對 ENA FASTQ 試下載並依結果逐批取得和驗證；補齊原作者方法與表格，設計具日期和版本的分類比對與完整 MAG 品質評估。H1–H3 尚未測試，沒有已識別的新物種候選。
