@@ -1,0 +1,58 @@
+name: Inspect published dsMDAO supplementary tables
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  inspect:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Install spreadsheet reader
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-openpyxl
+          /usr/bin/python3 -c 'import openpyxl; print(openpyxl.__version__)'
+      - name: Retrieve and inspect source workbook
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir results
+          curl -fsSL --retry 3 --max-time 180 -o supplementary.zip https://www.ebi.ac.uk/europepmc/webservices/rest/PMC13638183/supplementaryFiles
+          /usr/bin/python3 - <<'PY'
+          import hashlib
+          import json
+          import zipfile
+          from pathlib import Path
+          import openpyxl
+          with zipfile.ZipFile("supplementary.zip") as z:
+              choices = [x for x in z.namelist() if x.endswith("mgen-12-01847-s002.xlsx")]
+              if len(choices) != 1:
+                  raise ValueError(f"Expected one workbook; found {choices!r}; archive entries {z.namelist()!r}")
+              data = z.read(choices[0])
+          out = Path("results/mgen-12-01847-s002.xlsx")
+          out.write_bytes(data)
+          wb = openpyxl.load_workbook(out, read_only=True, data_only=True)
+          info = {"source":"Europe PMC supplementaryFiles, PMC13638183", "workbook":out.name,
+                  "workbook_sha256":hashlib.sha256(data).hexdigest(), "openpyxl_version":openpyxl.__version__,
+                  "sheets":[]}
+          for sheet in wb:
+              preview = []
+              for row in sheet.iter_rows(min_row=1, max_row=8, values_only=True):
+                  preview.append([None if v is None else str(v) for v in row[:25]])
+              info["sheets"].append({"name":sheet.title, "max_row_reported":sheet.max_row,
+                                      "max_column_reported":sheet.max_column, "first_rows":preview})
+          Path("results/supplementary-workbook-inventory.json").write_text(json.dumps(info, indent=2, ensure_ascii=False)+"\n")
+          print(json.dumps(info, ensure_ascii=False))
+          PY
+      - name: Preserve author workbook and inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=dsmdao-paper-supplement-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry."; exit 1; fi
+          gh release create "$tag" results/* --target "$GITHUB_SHA" --title "dsMDAO paper supplementary workbook" --notes "Author supplementary workbook as retrieved from Europe PMC PMC13638183 and a workbook inventory. Song et al. 2026, DOI 10.1099/mgen.0.001847, open access CC BY 4.0. Counts and metadata reflect the authors' tables and require independent validation."
