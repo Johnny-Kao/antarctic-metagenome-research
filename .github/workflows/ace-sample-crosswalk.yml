@@ -1,0 +1,47 @@
+name: Acquire ACE sample crosswalk
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  crosswalk:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and validate original crosswalk
+        run: |
+          set -euo pipefail
+          mkdir work
+          cd work
+          curl -fsSL --retry 3 --retry-all-errors --max-time 120 -o ACEsamples_CorrespondanceTable.xlsx https://zenodo.org/api/records/14181291/files/ACEsamples_CorrespondanceTable.xlsx/content
+          printf '%s\n' '26e98f83e673ea274d207066cd67403a  ACEsamples_CorrespondanceTable.xlsx' | md5sum -c
+          sha256sum ACEsamples_CorrespondanceTable.xlsx > SHA256SUMS.txt
+          python3 -m pip install --quiet --user openpyxl==3.1.5
+          python3 - <<'PY'
+          import csv,json,re
+          from openpyxl import load_workbook
+          w=load_workbook("ACEsamples_CorrespondanceTable.xlsx",read_only=True,data_only=True)
+          metadata=[]
+          for i,s in enumerate(w.worksheets,1):
+              name=f"sheet-{i}.tsv"
+              count=0
+              with open(name,"w",newline="",encoding="utf-8") as f:
+                  writer=csv.writer(f,delimiter="\t",lineterminator="\n")
+                  for row in s.iter_rows(values_only=True):
+                      writer.writerow(["" if x is None else str(x) for x in row])
+                      count+=1
+              metadata.append({"sheet":s.title,"rows":count,"columns":s.max_column,"tsv":name})
+          with open("sheets.json","w") as f: json.dump(metadata,f,indent=2)
+          print(json.dumps(metadata,indent=2))
+          PY
+          sha256sum sheet-*.tsv sheets.json >> SHA256SUMS.txt
+      - name: Publish verified workbook and exported sheets
+        run: |
+          set -euo pipefail
+          cd work
+          tag=ace-sample-crosswalk-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release already exists; inspect before retry." >&2; exit 1; fi
+          gh release create "$tag" ACEsamples_CorrespondanceTable.xlsx sheet-*.tsv sheets.json SHA256SUMS.txt --target "$GITHUB_SHA" --title "ACE sample crosswalk from Faure et al." --notes "Source: Faure et al., Southern Ocean Reference Gene Catalogs, DOI 10.5281/zenodo.14181291, CC BY 4.0. Original XLSX checked against Zenodo MD5. TSVs are data-only worksheet exports; consult original workbook for formatting, formulas and annotations."
