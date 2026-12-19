@@ -1,0 +1,35 @@
+name: Verify ENA FASTQ pilot mirror
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download published parts and validate reconstruction
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir work
+          cd work
+          gh release download ena-fastq-SRR10912861
+          sha256sum -c parts-sha256.txt
+          cat SRR10912861.fastq.gz.part* > SRR10912861.fastq.gz
+          sha256sum -c original-sha256.txt
+          md5sum -c ena-md5.txt
+          gzip -t SRR10912861.fastq.gz
+          sha256sum SRR10912861.fastq.gz > independent-sha256.txt
+          printf '%s\n' 'Independent GitHub release re-download, per-part SHA-256, reconstructed SHA-256, ENA MD5 and gzip integrity: PASS.' > verification.txt
+      - name: Preserve verification evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          tag=ena-fastq-independent-SRR10912861
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Evidence release exists; inspect before retry." >&2; exit 1; fi
+          gh release create "$tag" verification.txt independent-sha256.txt --target "$GITHUB_SHA" --title "Independent ENA FASTQ verification SRR10912861" --notes "Independently downloaded published release parts, verified part SHA-256, reconstructed SHA-256, ENA MD5 and gzip integrity. Not a mate-pair audit."
