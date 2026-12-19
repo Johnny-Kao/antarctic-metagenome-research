@@ -44,8 +44,8 @@
 | 研究倉庫 | DONE；Public、獨立倉庫 | [GitHub](https://github.com/Johnny-Kao/antarctic-metagenome-research) |
 | 研究基礎論文 | 已取得全文供審查；完整實際執行腳本尚未取得 | [Song et al., DOI 10.1099/mgen.0.001847](https://doi.org/10.1099/mgen.0.001847) |
 | 原作者基因組與功能註釋 | 五個原始 release 壓縮檔已下載、比對 SHA-256，並鏡像 | [source release](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/source-dsmdao-v1)；[成功 run](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50465540610) |
-| MAG 內容 | 壓縮檔目錄 187 個項目含 186 個不同 FASTA 路徑，與論文數量一致；未檢驗序列內容或品質 | 檔名數 DONE；品質 NOT TESTED |
-| 原始定序 reads | 34 個 run 的 ENA 檔案資訊已記錄；實際 FASTQ 尚未下載、鏡像或核對 MD5 | NOT DOWNLOADED |
+| MAG 內容 | 已解析 186 個非空 FASTA 並記錄 contig 數、長度、N50、GC 和 SHA-256；未評估完整度、污染或分類 | [盤點結果](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/baseline-mag-inventory-v1)；品質 NOT TESTED |
+| 原始定序 reads | 34 個 run 的 ENA 檔案資訊已記錄；其中 2 個 normalized SRA 已保存並通過首次 vdb-validate，實際原始 ENA FASTQ 尚未取得 | SRA 2/34；FASTQ NOT DOWNLOADED |
 | 原始資料規模 | ENA 登記壓縮 FASTQ 合計約 184.76 GB（十進位）；不是已下載大小，不含工作檔 | [acquisition checkpoint](research/2026-12-19-acquisition-checkpoint.md) |
 | 样本與 run 的關係 | 9 組海水 run 的原始檔名分別標 R1/R2、每組 read count 相同；各自登記為 PAIRED experiment，全部共用一個廣義 BioSample | metadata 強烈支持配對；FASTQ 讀段 ID／順序尚未驗證 |
 | 新物種或候選 | 未執行分析；尚無候選 | NOT IDENTIFIED |
