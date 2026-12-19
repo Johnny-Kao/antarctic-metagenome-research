@@ -60,3 +60,7 @@ Garber et al. report 13 sampling locations and 16 high-quality MAGs; check those
 3. Check original source data and supplementary materials' redistribution conditions; Cao article identifies CC BY 4.0 and generally CC0 for its data unless otherwise noted. Do not assume this determines all ENA/NCBI file rights.
 4. Inspect the mirrored genome archive to count FASTA entries and cross-check against 186 MAGs, then plan verified raw data acquisition. The five mirrored original archives have already passed checksum on https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50465540610.
 5. Hypotheses H1–H3 remain NOT TESTED. No new species or candidate has been identified.
+
+## 5. Baseline MAG archive listing audit
+
+The saved `genome-archive-contents.txt` from source-dsmdao-v1 was inspected as text: 187 entries comprise one directory and 186 distinct `.fasta` paths. This matches the paper's reported count of 186 MAGs by filename; it does not establish FASTA content, sample attribution, completeness or contamination. File-name prefixes comprise 75 new sample1–3 entries, 15 SRR101... sediment entries and 96 SRR109... seawater entries. The 90/96 split by prefix matches the paper's stated sediment/seawater count, subject to validation of provenance. Listing: https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/source-dsmdao-v1 ; SHA-256 of listing 582b7ebff9afdc8e7cc68f9ea89755e47bd2290253095cebff3ecdd78a3b0347. The source archive checksum was validated in workflow run 50465540610.
