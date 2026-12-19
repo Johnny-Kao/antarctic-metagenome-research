@@ -6,7 +6,7 @@ permissions:
 jobs:
   acquire:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 350
     steps:
       - name: Download and verify the selected pair
         shell: bash
@@ -14,8 +14,20 @@ jobs:
           set -euo pipefail
           mkdir data
           df -h .
-          curl --fail --location --retry 3 -o data/SRR10912861.fastq.gz https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR109/061/SRR10912861/SRR10912861.fastq.gz
-          curl --fail --location --retry 3 -o data/SRR10912860.fastq.gz https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR109/060/SRR10912860/SRR10912860.fastq.gz
+          download_with_resume() {
+            local url="$1" destination="$2" attempt
+            for attempt in {1..20}; do
+              echo "Download attempt $attempt for $destination"
+              if curl --fail --location --silent --show-error --continue-at - --connect-timeout 30 --speed-limit 1024 --speed-time 90 --max-time 1500 -o "$destination" "$url"; then
+                return 0
+              fi
+              echo "Transfer interrupted; retaining partial file for resume."
+            done
+            echo "Retry budget exhausted for $destination" >&2
+            return 1
+          }
+          download_with_resume https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR109/061/SRR10912861/SRR10912861.fastq.gz data/SRR10912861.fastq.gz
+          download_with_resume https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR109/060/SRR10912860/SRR10912860.fastq.gz data/SRR10912860.fastq.gz
           cd data
           printf '%s\n' 'de910c8fdf5847a8df835f42809b85d5  SRR10912861.fastq.gz' '6a86ec1400a679dc7547600ce1fdbc21  SRR10912860.fastq.gz' | md5sum -c
           sha256sum SRR10912861.fastq.gz SRR10912860.fastq.gz > original-sha256.txt
@@ -68,5 +80,18 @@ jobs:
             rm "$run.fastq.gz"
           done
           gh release upload "$tag" original-sha256.txt parts-sha256.txt pair-check.json
-          gh release view "$tag" --json assets --jq '.assets[] | [.name,.size,.digest] | @tsv'
+          gh release view "$tag" --json assets > release-assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected = {}
+          for line in Path("parts-sha256.txt").read_text().splitlines():
+              digest, name = line.split(maxsplit=1)
+              expected[name.strip()] = "sha256:" + digest
+          actual = {a["name"]: a.get("digest") for a in json.loads(Path("release-assets.json").read_text())["assets"]}
+          for name, digest in expected.items():
+              if actual.get(name) != digest:
+                  raise ValueError(f"Uploaded asset digest missing or different: {name}")
+          print(f"Verified {len(expected)} uploaded chunk SHA-256 digests against GitHub API")
+          PY
           gh release edit "$tag" --draft=false
