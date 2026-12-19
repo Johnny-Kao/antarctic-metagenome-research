@@ -28,3 +28,12 @@ Environmental metadata and reported code: https://github.com/EmileFaure/ACE_gene
 2. Retrieve corresponding ENA metadata and CTD environmental sources, track versions and missing/imputed data, compare IDs. Identify actual same-event depth and size-fraction combinations, and candidate controls; no assumed linkage between surface and seabed.
 3. For Palmer and Cao enumerate run mappings, dates, sampling protocol and overlap; avoid treating 48 historic samples as continuous time series without evidence.
 4. Make a short list based on ecological contrasts, genome reconstruction potential (coverage/quality), independent validation, and prior literature/database coverage. Include exclusion reasons and uncertainties. Establish budget and no-cost remote computation; no automatic whole ACE download.
+
+
+## Update — original ACE crosswalk acquired
+
+[Crosswalk run 50553144172](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50553144172) completed successfully. Original XLSX matched published Zenodo MD5 26e98f83e673ea274d207066cd67403a; actual SHA-256 d3094d154d79e054f0420d33dc521ffec8eefa1657b175775ebd494e25d3bf53. Original XLSX, TSV export, sheet description and checksums published in [ace-sample-crosswalk-v1](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/ace-sample-crosswalk-v1). GitHub asset digests read back; not independently redownloaded checksum verification. One sheet has 219 rows including header, 218 data rows; fields Sample, Assembly_Group, DNA_Sequencing_Code, ACE_seq_name, BioSample_Code, ENA_Run_Code, ENA_Experiment_Code. No actual CTD environmental-variable table is included in this seven-column file.
+
+The single row whose ACE_seq_name contains 3460m maps sample_7, ACE2_1465_112C_3460m, SAMEA117376919, ERX13428264, ERR14025298. The paper discusses one 3460 m Antarctic Bottom Water sample; likely the same but verify separate metadata/figures before asserting identity. Other IDs contain ACE2_1465 and 4m, 15m and 150m labels, but crosswalk naming alone does not prove same cast, pairing, simultaneous timing or causal transport. Do not select as a matched set until BioSample and CTD sample information are checked.
+
+Palmer NCBI project https://www.ncbi.nlm.nih.gov/bioproject/PRJNA894514/ now independently confirms 48 experiments and 137 assemblies, a useful set of already published candidate references; 185 BioSamples include assembly records, not 185 independent collection events.
