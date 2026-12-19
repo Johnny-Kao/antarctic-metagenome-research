@@ -1,0 +1,4 @@
+sample_accession	sample_alias	collection_date	lat	lon	depth	country	isolation_source
+SAMN48728866	sample1	2021-12	-66.85	72.99		Antarctica:Prydz Bay	Deep-sea sediment
+SAMN48728867	sample2	2021-12	-67.49	73.0		Antarctica:Prydz Bay	Deep-sea sediment
+SAMN48728868	sample3	2021-12	-66.8	70.64		Antarctica:Prydz Bay	Deep-sea sediment
