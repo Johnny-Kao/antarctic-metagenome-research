@@ -30,3 +30,7 @@ The three ENA manifests list 34 run accessions and **50 FASTQ files**: 6 + 26 + 
 [Independent pilot re-download 50548520482](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50548520482), workflow commit 364958be07741b02265f08b3b1955d612cf7ff4b, queued at dispatch; it verifies part SHA-256, reconstructed SHA-256, ENA MD5 and gzip for SRR10912861. Read actual status and evidence release before calling it successful.
 
 Next: inspect live batch jobs across pages and independent verification, preserve successes and failure causes; retry missing files only after checking releases and identifying transport/root cause. Data acquisition does not identify new species.
+
+## Update — independent pilot verification passed
+
+[Independent pilot verification 50548520482](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50548520482) completed successfully: it re-downloaded the GitHub release parts of SRR10912861, checked part SHA-256, reconstructed SHA-256, ENA MD5 and gzip integrity. This verifies the preserved ENA FASTQ; it does not validate mate pairing or equivalence to the originally submitted author file. Batch run 50548477345 last observed: inventory PASS; two download jobs in progress and 47 queued; live results may differ.
