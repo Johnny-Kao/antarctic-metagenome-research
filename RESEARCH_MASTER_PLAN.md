@@ -189,6 +189,6 @@
 
 ## 8. 當前下一步
 
-**Phase 1／2：** 第一組 A3-09-300m 原始 FASTQ 取得首輪 [run 50470274888](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50470274888) 因 ENA 連線中斷而 FAIL，尚未取得完整檔案。已加入同一 runner 內斷點續傳與有限重試，重跑 [run 50470531811](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50470531811)，執行 HEAD `b46eb27836f5101c7b5283affaebf079db86bcff`；先回讀實際結果與 release，不能假定成功，前 10,000 條不代表全量配對驗證。繼續交叉核對原始研究補充資料、環境資訊與各來源再分發條件。ENA 對三個 Prydz Bay run 登記 HiSeq 2000，論文寫 NovaSeq 6000，實際儀器 UNKNOWN；不可擅自選定。依試驗結果推進可恢復的其他原始 reads 取得。
+**Phase 1／2：** ENA FASTQ 首輪及續傳 [run 50470531811](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50470531811) 均 FAIL，沒有完整 FASTQ。NCBI S3 normalized SRA 來源的小範圍測試成功；兩個 run 的 [SRA 下載與 vdb-validate 試驗 50477488398](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50477488398) 已啟動，需查即時狀態與 release 後再作結論。SRA 格式與 ENA 原始 FASTQ 不同，無法直接用 FASTQ MD5 校驗 SRA，轉換與配對未驗證。186 個作者 MAG 的描述性序列盤點已完成：[結果 release](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/baseline-mag-inventory-v1)。下一步回讀兩個 SRA jobs、驗證分片重組及來源，並保持原始研究補充資料和儀器差異待核查。詳見 [最新 checkpoint](research/2026-12-19-sra-transfer-and-mag-inventory.md)。
 
-最近更新：已核對 34 個 run 的主要 ENA 登記並檢查原作者 MAG 壓縮檔目錄；原始 FASTQ 尚未下載或校驗，尚未執行物種分析或發現候選。詳見 [Phase 1 audit](research/2026-12-19-phase1-source-layout-audit.md)。
+最近更新：已核對 34 個 run 的主要 ENA 登記，並完成 186 個 MAG 的序列與 contig 描述性盤點；原始 FASTQ 尚未下載或校驗，SRA 下載是否成功以 GitHub 即時狀態為準。尚未執行物種分類或發現候選。詳見 [Phase 1 audit](research/2026-12-19-phase1-source-layout-audit.md)。
