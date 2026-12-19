@@ -1,0 +1,74 @@
+name: Independently verify pilot SRA archives
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  validate:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Install NCBI SRA Toolkit
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit
+          fastq-dump --version
+      - name: Retrieve and independently reassemble released chunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir results
+          for run in SRR10912861 SRR10912860; do
+            mkdir "$run"
+            gh release download "normalized-sra-$run" --dir "$run"
+            (
+              cd "$run"
+              sha256sum -c parts-sha256.txt
+              cat "$run".sra.part* > "$run.sra"
+              sha256sum -c original-sha256.txt
+              vdb-validate "$run.sra" > "../results/$run-vdb-validation.log" 2>&1
+              vdb-dump "$run.sra" --info > "../results/$run-info.txt"
+              fastq-dump --origfmt --stdout -X 10000 "$run.sra" > "../$run.preview.fastq"
+            )
+          done
+      - name: Compare preview read identifiers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          def normalize(line):
+              token = line.strip().split()[0]
+              return token[:-2] if token.endswith(("/1", "/2")) else token
+          matches = 0
+          total = 0
+          with open("SRR10912861.preview.fastq") as a, open("SRR10912860.preview.fastq") as b:
+              for i in range(10000):
+                  ra = [a.readline() for _ in range(4)]
+                  rb = [b.readline() for _ in range(4)]
+                  if not all(ra) or not all(rb) or not ra[0].startswith("@") or not rb[0].startswith("@"):
+                      raise ValueError(f"Unexpected FASTQ structure or EOF at record {i+1}")
+                  total += 1
+                  matches += normalize(ra[0]) == normalize(rb[0])
+          report = {"scope":"first 10000 original-format headers from each normalized SRA",
+                    "records_checked":total, "matching_ids":matches,
+                    "nonmatching_ids":total-matches,
+                    "limitations":"Preview only; does not validate every read, complete pair order, or identity with ENA FASTQ bytes."}
+          Path("results/pair-preview.json").write_text(json.dumps(report, indent=2)+"\n")
+          print(json.dumps(report, indent=2))
+          PY
+      - name: Publish validation evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=pilot-sra-reassembly-validation-v1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Existing release requires inspection before retry." >&2
+            exit 1
+          fi
+          gh release create "$tag" results/* --target "$GITHUB_SHA" --title "Pilot SRA independent reassembly validation" --notes "Re-download and SHA-256 verification of normalized SRA chunks in this repository, NCBI vdb-validate, and first 10000 reconstructed read headers compared. Not a complete read-pair audit or validation of identity with the ENA FASTQ files."
