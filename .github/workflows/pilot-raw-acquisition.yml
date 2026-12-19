@@ -1,0 +1,72 @@
+name: Pilot raw FASTQ acquisition
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  acquire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Download and verify the selected pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir data
+          df -h .
+          curl --fail --location --retry 3 -o data/SRR10912861.fastq.gz https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR109/061/SRR10912861/SRR10912861.fastq.gz
+          curl --fail --location --retry 3 -o data/SRR10912860.fastq.gz https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR109/060/SRR10912860/SRR10912860.fastq.gz
+          cd data
+          printf '%s\n' 'de910c8fdf5847a8df835f42809b85d5  SRR10912861.fastq.gz' '6a86ec1400a679dc7547600ce1fdbc21  SRR10912860.fastq.gz' | md5sum -c
+          sha256sum SRR10912861.fastq.gz SRR10912860.fastq.gz > original-sha256.txt
+      - name: Check first 10000 read pairs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import gzip
+          import json
+          from pathlib import Path
+          r1 = Path("data/SRR10912861.fastq.gz")
+          r2 = Path("data/SRR10912860.fastq.gz")
+          def ident(h):
+              token = h.split()[0]
+              return token[:-2] if token.endswith((b"/1", b"/2")) else token
+          with gzip.open(r1, "rb") as a, gzip.open(r2, "rb") as b:
+              for i in range(10000):
+                  x = [a.readline() for _ in range(4)]
+                  y = [b.readline() for _ in range(4)]
+                  if not all(x) or not all(y):
+                      raise ValueError(f"Unexpected EOF at record {i + 1}")
+                  if not x[0].startswith(b"@") or not y[0].startswith(b"@") or not x[2].startswith(b"+") or not y[2].startswith(b"+"):
+                      raise ValueError(f"Malformed FASTQ at record {i + 1}")
+                  if len(x[1].rstrip(b"\r\n")) != len(x[3].rstrip(b"\r\n")) or len(y[1].rstrip(b"\r\n")) != len(y[3].rstrip(b"\r\n")):
+                      raise ValueError(f"Sequence/quality length mismatch at record {i + 1}")
+                  if ident(x[0]) != ident(y[0]):
+                      raise ValueError(f"Read ID mismatch at record {i + 1}")
+          Path("data/pair-check.json").write_text(json.dumps({"R1":"SRR10912861","R2":"SRR10912860","records_checked":10000,"scope":"first 10000 records only","result":"matched"}, indent=2) + "\n")
+          print("First 10000 read identifiers match; full pairing not checked.")
+          PY
+      - name: Upload split source files and verify release metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd data
+          tag=pilot-raw-a3-09-300m
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; inspect state before retrying."
+            exit 1
+          fi
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Pilot source reads: A3-09-300m" --notes "Original paired files from Cao et al. (2020), DOI 10.1186/s40168-020-00826-9, ENA PRJNA588686. R1 SRR10912861 and R2 SRR10912860. Split bytewise for GitHub release limits. Reassemble each accession's part files in alphabetical order and verify original-sha256.txt and ENA MD5 before use. First 10000 read IDs checked; not a full pairing audit."
+          for run in SRR10912861 SRR10912860; do
+            split -b 1900000000 -d -a 3 "$run.fastq.gz" "$run.fastq.gz.part"
+            sha256sum "$run".fastq.gz.part* >> parts-sha256.txt
+            gh release upload "$tag" "$run".fastq.gz.part*
+            rm "$run.fastq.gz"
+          done
+          gh release upload "$tag" original-sha256.txt parts-sha256.txt pair-check.json
+          gh release view "$tag" --json assets --jq '.assets[] | [.name,.size,.digest] | @tsv'
+          gh release edit "$tag" --draft=false
