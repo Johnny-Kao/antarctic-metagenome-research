@@ -22,22 +22,31 @@ jobs:
         run: |
           set -euo pipefail
           mkdir results
-          curl -fsSL --retry 3 --max-time 180 -o supplementary.zip https://www.ebi.ac.uk/europepmc/webservices/rest/PMC13638183/supplementaryFiles
+          curl -fsSL --retry 2 --max-time 180 -o source.xlsx https://pmc.ncbi.nlm.nih.gov/articles/instance/13638183/bin/mgen-12-01847-s002.xlsx || true
+          if ! /usr/bin/python3 -c 'import zipfile; assert zipfile.is_zipfile("source.xlsx") and "xl/workbook.xml" in zipfile.ZipFile("source.xlsx").namelist()'; then
+            echo "Direct PMC file unavailable; trying Europe PMC supplementary archive"
+            curl -fsSL --retry 3 --max-time 180 -o supplementary.zip https://www.ebi.ac.uk/europepmc/webservices/rest/PMC13638183/supplementaryFiles
+          fi
           /usr/bin/python3 - <<'PY'
           import hashlib
           import json
           import zipfile
           from pathlib import Path
           import openpyxl
-          with zipfile.ZipFile("supplementary.zip") as z:
-              choices = [x for x in z.namelist() if x.endswith("mgen-12-01847-s002.xlsx")]
-              if len(choices) != 1:
-                  raise ValueError(f"Expected one workbook; found {choices!r}; archive entries {z.namelist()!r}")
-              data = z.read(choices[0])
+          if zipfile.is_zipfile("source.xlsx") and "xl/workbook.xml" in zipfile.ZipFile("source.xlsx").namelist():
+              data = Path("source.xlsx").read_bytes()
+              source = "PMC direct supplementary XLSX"
+          else:
+              with zipfile.ZipFile("supplementary.zip") as z:
+                  choices = [x for x in z.namelist() if x.endswith("mgen-12-01847-s002.xlsx")]
+                  if len(choices) != 1:
+                      raise ValueError(f"Expected one workbook; found {choices!r}; archive entries {z.namelist()!r}")
+                  data = z.read(choices[0])
+              source = "Europe PMC supplementaryFiles, PMC13638183"
           out = Path("results/mgen-12-01847-s002.xlsx")
           out.write_bytes(data)
           wb = openpyxl.load_workbook(out, read_only=True, data_only=True)
-          info = {"source":"Europe PMC supplementaryFiles, PMC13638183", "workbook":out.name,
+          info = {"source":source, "workbook":out.name,
                   "workbook_sha256":hashlib.sha256(data).hexdigest(), "openpyxl_version":openpyxl.__version__,
                   "sheets":[]}
           for sheet in wb:
@@ -55,4 +64,4 @@ jobs:
           set -euo pipefail
           tag=dsmdao-paper-supplement-v1
           if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry."; exit 1; fi
-          gh release create "$tag" results/* --target "$GITHUB_SHA" --title "dsMDAO paper supplementary workbook" --notes "Author supplementary workbook as retrieved from Europe PMC PMC13638183 and a workbook inventory. Song et al. 2026, DOI 10.1099/mgen.0.001847, open access CC BY 4.0. Counts and metadata reflect the authors' tables and require independent validation."
+          gh release create "$tag" results/* --target "$GITHUB_SHA" --title "dsMDAO paper supplementary workbook" --notes "Author supplementary workbook as retrieved from PMC or Europe PMC PMC13638183 and a workbook inventory; actual source is recorded in the inventory. Song et al. 2026, DOI 10.1099/mgen.0.001847, open access CC BY 4.0. Counts and metadata reflect the authors' tables and require independent validation."
