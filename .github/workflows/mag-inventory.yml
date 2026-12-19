@@ -1,0 +1,48 @@
+name: Baseline genome inventory and source probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve author archive
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o mags.tar.gz https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/download/source-dsmdao-v1/dereplicated_genomes_50_10.tar.gz
+          printf '%s\n' '6d2f8c8ddbcea87bc9a9664f848f986578fc6e8ca259af24178e26992dd89278  mags.tar.gz' | sha256sum -c
+      - name: Inventory sequences
+        run: python3 scripts/inventory_mags.py mags.tar.gz results
+      - name: Publish derived baseline tables
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=baseline-mag-inventory-v1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release exists. Inspect actual state before retrying."
+            exit 1
+          fi
+          gh release create "$tag" results/mag_sequence_inventory.tsv results/summary.json --target "$GITHUB_SHA" --title "Baseline MAG sequence inventory" --notes "Derived from Song et al., DOI 10.1099/mgen.0.001847; original data at xielisos567/dsMDAO_MAGs v1.0.0, CC BY 4.0. Sequence and contig statistics only; not an analysis of taxonomic novelty or genome completeness."
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Probe small byte ranges from public data endpoints
+        shell: bash
+        run: |
+          set +e
+          urls=(
+            "https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR109/061/SRR10912861/SRR10912861.fastq.gz"
+            "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR10912861/SRR10912861"
+            "https://sra-pub-run-odp.s3.amazonaws.com/sra/SRR10912860/SRR10912860"
+          )
+          for url in "${urls[@]}"; do
+            echo "PROBE $url"
+            curl -L -sS --connect-timeout 15 --max-time 60 --range 0-1048575 -o /dev/null --write-out 'HTTP=%{http_code} bytes=%{size_download} seconds=%{time_total}\n' "$url"
+            echo "curl_exit=$?"
+          done
