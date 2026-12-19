@@ -1,0 +1,22 @@
+# Source transfer and baseline MAG inventory — 2026-12-19
+
+Repository: Johnny-Kao/antarctic-metagenome-research, main. All run states below are snapshots; re-read Actions, release assets and current HEAD before resuming.
+
+## Raw data transfer diagnosis
+
+- [ENA FASTQ retry 50470531811](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50470531811) FAILED after 20 attempts on SRR10912861. Logs show repeated TLS unexpected EOF, one truncated response and connection failures. Pair check and release upload were skipped; no full FASTQ persisted. Partial download was on an ephemeral runner and is no longer available. Do not treat this as a data or sequencing error.
+- [Endpoint probe 50477291262](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50477291262), job 155751443437: ENA FTP HTTPS failed to connect; NCBI public AWS S3 normalized objects for SRR10912861 and SRR10912860 each returned HTTP 206 and 1,048,576 bytes. This tests access to small ranges only, not full downloads or integrity.
+- NCBI describes sra-pub-run-odp as public normalized SRA data (https://www.ncbi.nlm.nih.gov/sra/docs/sra-aws-download/). A normalized SRA file is a different representation from ENA's FASTQ; the ENA FASTQ MD5 cannot be applied to SRA bytes. Full semantic equivalence, FASTQ conversion, and paired-read IDs remain NOT TESTED.
+- [Normalized SRA pilot 50477488398](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50477488398), run HEAD 8816b1a980e101ee394ceaef6387a8533d9ceb00, was started for both run accessions. Latest observed state at this checkpoint: SRR10912861 download IN PROGRESS; SRR10912860 QUEUED. Check both jobs and each `normalized-sra-SRR...` release, including draft releases, before retry. Workflow performs vdb-validate, local split/reassembly SHA-256, GitHub upload digest checks; no FASTQ conversion or pair-ID check is included.
+- Source data attribution: Cao et al. 2020, DOI 10.1186/s40168-020-00826-9; PRJNA588686. Normalized SRA object is not the original submitted file. Preservation is provisional until files and release digests are verified.
+
+## MAG baseline inventory
+
+- [Inventory workflow 50477291262](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50477291262) on HEAD 4bc1af5c1cf90dac840f64c2dcea19c123dab88d: PASS. Source archive SHA-256 verified; 186 non-empty FASTA files parsed with the committed script `scripts/inventory_mags.py`.
+- [Baseline results release](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/baseline-mag-inventory-v1): `mag_sequence_inventory.tsv` SHA-256 7c564c66cdaf42a97a61c3c6d92c66d85bdfcd60f824a8a86979a200ac669836; `summary.json` SHA-256 84a6f8b84e840a089dedc4bc2c602c191948d28f4ffb1c60f148e8375d95910c; both assets read back via GitHub release API.
+- Observed 186 FASTA files, 4–1508 contigs, assembled sequence length 666,147–6,625,234 bp and N50 2,317–1,146,998 bp; median assembled length 2,872,454 bp, median N50 13,667 bp. Sequence bytes had no identical whole-file SHA-256 duplicates; this is not a genome dereplication or species novelty test.
+- N50, GC and sequence length are descriptive; they do not measure completeness, contamination or taxonomic identity. No candidate new species identified. H1–H3 NOT TESTED.
+
+## Next
+
+Read live status/logs of both normalized SRA jobs and inspect release assets/digests. Independently reconstruct the uploaded parts and verify the source SHA-256 and vdb-validate output before declaring a mirror complete. If either job fails, inspect partial draft releases before any retry. Establish actual FASTQ conversion and mate-ID correspondence separately. Continue novelty assessment with appropriate validated reference databases and controls.
