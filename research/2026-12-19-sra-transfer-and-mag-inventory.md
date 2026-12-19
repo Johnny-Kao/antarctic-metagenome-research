@@ -59,3 +59,7 @@ Next: read current status of run 50478950566; inventory each completed/failed/mi
 ## Update — author supplementary workbook inspection dispatched
 
 [Supplementary workbook audit 50479085605](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50479085605), workflow commit 35520200cd7bb9cd83003b6a134fe05ee49a2168, was dispatched to retrieve the published Song et al. supplementary archive from Europe PMC, extract the author workbook and inventory sheet names/preview rows. It was queued when checked. The workbook, sheet content and classification/quality claims are NOT YET verified; check workflow and actual release before reuse. The repository must not represent author-reported quality/classification as independently validated.
+
+## Update — supplementary workbook retry
+
+[Supplementary workbook audit 50479085605](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50479085605) FAILED because Europe PMC returned HTTP 503 for each attempt. No workbook or analysis was saved. No supplement release existed at the subsequent readback. Workflow was modified to validate direct PMC XLSX file structure before falling back to Europe PMC; [retry 50479254906](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50479254906) on HEAD 4a828c531f225468214c878b1d9809c03cb36808 has been dispatched. Inspect status and release before concluding it worked. It inventories reported sheet structure only; does not independently validate author quality/taxonomy.
