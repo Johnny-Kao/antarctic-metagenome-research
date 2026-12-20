@@ -1,0 +1,28 @@
+name: Cross-check Palmer author sample table
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  crosscheck:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify inputs and compare sample metadata
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          gh release download ace-palmer-sample-map-v1 --pattern ace-palmer-sample-map.tsv --dir work
+          gh release download palmer-article-supplement-v1 --pattern table_1-sheet-1.tsv --dir work
+          printf '%s\n' '1c01be00b7d4b05a21934f8cda1e8370e895cc680e6c55407d79be0a4761cb05  work/ace-palmer-sample-map.tsv' 'b5cbc51fc40dfa9889e982f8d9d7c47dfab19d04a84d46cae249cb19c7fba526  work/table_1-sheet-1.tsv' | sha256sum -c
+          python3 scripts/crosscheck_palmer_supplement.py
+      - name: Preserve comparisons and limitations
+        run: |
+          set -euo pipefail
+          tag=palmer-sample-crosscheck-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry." >&2; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "Palmer sample provenance cross-check" --notes "Derived from Dutta et al. Table S1 DOI 10.3389/fmicb.2023.1168507 and ENA sample records. Shared-source metadata agreement is not independent field measurement; same station/date does not prove same cast or independent replication."
