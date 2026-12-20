@@ -34,3 +34,13 @@ The full candidate data remain NOT DOWNLOADED in this step (Song already has a s
 5. Track Song downloads and verify released FASTQ independently. Updated progress comes from the live Actions run and release assets, not this checkpoint.
 
 The user did not authorize treating conflicting provenance as resolved, skipping independent QA, or claiming a novel species. File access is not download completion.
+
+## Tara raw candidate acquisition — initiated, NOT complete
+
+Three preliminary Tara 085 runs were selected for acquiring one sequencing run per depth: ERR599176 (5m), ERR599104 (90m), ERR599125 (790m), 6 ENA FASTQ files totaling 17,539,863,786 source-reported bytes. [Run 50603902825](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50603902825) is executing with bounded range downloads; each file must pass source ENA MD5, gzip test and uploaded-part digest checks before publication as a GitHub Release. This is data acquisition and functional integrity testing, not species analysis; exact original submitter-file byte identity and independent re-download validation are separate. Selection remains provisional due to dates, locations, controls and QA.
+
+First [run 50603836941](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50603836941) was cancelled after identifying an incorrectly escaped range-header regex before any release was created. Source corrected at 76590a716be54e061550abbd19179d683460d025 by matching the existing validated workflow pattern; initial inventory in corrected run succeeded. Check live Actions and release tags before retrying; do not infer completion from a queued/running run. Track any failures/partial drafts separately.
+
+## Kerguelen source cross-check
+
+ENA PRJEB37465 reported positive latitudes for M2/M3/M4; independent MOBYDICK cruise map in Hunt et al. J Mar Systems 224 (2021) 103625 https://cebc.cnrs.fr/wp-content/uploads/publipdf/2021/HJMS224_2021.pdf shows all three south of the equator near 50.5S, 50.7S, 52.6S respectively, consistent with the geographical setting. This supports a likely missing minus sign in archive latitude, but does not independently verify exact DNA filter locations: retain original and explicitly flagged record; use field station coordinates only with separate provenance. Exact filter-to-event associations remain to check.
