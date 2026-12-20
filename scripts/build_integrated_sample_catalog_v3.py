@@ -106,7 +106,7 @@ for (project,id),rr in groups.items():
 sots=read(root/"sots-sinking-suspended-ena-20261220.tsv")
 if len(sots)!=10:raise ValueError("Expected ten SOTS records")
 for x in sots:
-        m=re.fullmatch(r"([\d.]+)\s*([NS])\s+([\d.]+)\s*([EW])",x["lat_lon"],re.I)
+    m=re.fullmatch(r"([\d.]+)\s*([NS])\s+([\d.]+)\s*([EW])",x["lat_lon"],re.I)
     if not m:raise ValueError("Unexpected SOTS coordinate "+x["lat_lon"])
     flag="subantarctic context; station fractions paired not independent field stations; MLD+10m exact depth unknown; "+x["availability_flag"]
     if x["run_accession"]=="SRR24202168":flag+="; NCBI normalized SRA listed with MD5 but not downloaded"
