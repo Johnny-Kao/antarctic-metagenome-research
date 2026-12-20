@@ -205,3 +205,6 @@
 
 
 **2026-12-20 最新資料處理：** 見 [ACE／Ross 資料核對及第一批候選](research/2026-12-20-metadata-reconciliation-and-first-shortlist.md)。ACE 11 筆 underway 樣本的船載環境候選已按時間對上並保存品質限制；Ross 16S 原論文所列資料庫之 runs 與 BioSample 地理屬性互相衝突，須暫緩使用；9 筆 DNA 包含各深度重複萃取。Tara 085 三個深度的 6 個候選 FASTQ 已啟動遠端下載與完整性檢查 [run 50603902825](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50603902825)，尚未完成；物種分析持續 HOLD。
+
+
+**2026-12-20 樣本整合與顆粒配對：** [v2 樣本總表](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/integrated-sample-catalog-v2) 收錄 334 筆不同單位的紀錄，非獨立樣本數或海域覆蓋百分比。另找到 SOTS 5 組懸浮／下沉顆粒配對的 DNA 中繼資料，適合檢驗顆粒差異，但屬亞南極；第 3 站一筆 ENA 未列 FASTQ，NCBI 有 normalized SRA 登記，尚未下載驗證。10 筆資料已進 [SOTS 清單](data/manifests/sots-sinking-suspended-ena-20261220.tsv)，v3 總表建置狀態、來源衝突及下載情形見 [最新 checkpoint](research/2026-12-20-metadata-reconciliation-and-first-shortlist.md)。持續完成資料核對及完整性確認，最終比較樣本尚未決定，物種分析 HOLD。
