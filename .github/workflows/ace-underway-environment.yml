@@ -1,0 +1,36 @@
+name: Match ACE underway environment metadata
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/ace-underway-environment.yml'
+      - 'scripts/match_ace_underway_environment.py'
+permissions:
+  contents: write
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch source data and verify provider checksums
+        run: |
+          set -euo pipefail
+          mkdir -p work/results
+          curl -fsSL --retry 2 --connect-timeout 20 --max-time 180 -o work/ace_ferrybox_data_1min.csv https://zenodo.org/api/records/3660852/files/ace_ferrybox_data_1min.csv/content
+          curl -fsSL --retry 2 --connect-timeout 20 --max-time 180 -o work/ace_18_data_salinity_uw_20200820.csv https://zenodo.org/api/records/1494924/files/ace_18_data_salinity_uw_20200820.csv/content
+          curl -fsSL --retry 2 --connect-timeout 20 --max-time 180 -o work/results/ferrybox_README.txt https://zenodo.org/api/records/3660852/files/README.txt/content
+          curl -fsSL --retry 2 --connect-timeout 20 --max-time 180 -o work/results/salinity_README.txt https://zenodo.org/api/records/1494924/files/README.txt/content
+          printf '%s\n' '35e23c4b58e5fa348d78ed627954bacf  work/ace_ferrybox_data_1min.csv' '45b7f6f4c60b98f221d1d98166ef537c  work/ace_18_data_salinity_uw_20200820.csv' 'a0d5d08f4353cdd5396a67e8d492b16e  work/results/ferrybox_README.txt' '167cf8a8bcc5fd9b77261166b81fffaa  work/results/salinity_README.txt' | md5sum -c
+          python3 scripts/match_ace_underway_environment.py
+          cp work/ace_ferrybox_data_1min.csv work/ace_18_data_salinity_uw_20200820.csv work/results/
+          (cd work/results && sha256sum ace_ferrybox_data_1min.csv ace_18_data_salinity_uw_20200820.csv >> SHA256SUMS.txt)
+      - name: Publish inputs and candidate matches
+        run: |
+          set -euo pipefail
+          tag=ace-underway-environment-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists: inspect before retry"; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "ACE underway environment source and candidate matches" --notes "Source Zenodo DOI 10.5281/zenodo.3660852 and 10.5281/zenodo.1494924 CC BY 4.0. Provider MD5 checked. Recorded timestamps/event labels are candidate links, not confirmed same water aliquot; retain QC and sensor limits. No biological analysis."
