@@ -1,0 +1,4 @@
+sample_id	biosample	run	habitat	latitude_song_table	longitude_song_table	water_depth_m_song_table	collection_date_as_reported	source
+sample1	SAMN48728866	SRR33709165	sediment	-66.85	72.99	2700	2021-12	Song et al. Table 1 doi:10.1099/mgen.0.001847
+sample2	SAMN48728867	SRR33709164	sediment	-67.49	73.00	2700	2021-12	Song et al. Table 1 doi:10.1099/mgen.0.001847
+sample3	SAMN48728868	SRR33709163	sediment	-66.80	70.64	2700	2021-12	Song et al. Table 1 doi:10.1099/mgen.0.001847
