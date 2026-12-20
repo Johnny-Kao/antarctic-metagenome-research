@@ -1,0 +1,23 @@
+sample_id	habitat	runs	latitude_song_table	longitude_song_table	depth_m_song_table	depth_interpretation	provenance_note
+A3-09-300m-34An	seawater	SRR10912860;SRR10912861	-68.01	-120	300	sample depth	Song table 1; title/run match; date not verified
+A4-07-300m-34An	seawater	SRR10912878;SRR10912879	-69.94	-115.24	300	sample depth	Song table 1; title/run match; date not verified
+A5-10-300m-34An	seawater	SRR10912869;SRR10912870	-67.02	-110	300	sample depth	Song table 1; title/run match; date not verified
+A3-09-1000m-34An	seawater	SRR10912858;SRR10912859	-68.01	-120	1000	sample depth	Song table 1; title/run match; date not verified
+A4-07-1000m-34An	seawater	SRR10912876;SRR10912877	-69.94	-115.24	1000	sample depth	Song table 1; title/run match; date not verified
+A5-10-1000m-34An	seawater	SRR10912867;SRR10912868	-67.02	-110	1000	sample depth	Song table 1; title/run match; date not verified
+A4-07-3000m-34An	seawater	SRR10912874;SRR10912875	-69.94	-115.24	3000	sample depth	Song table 1; title/run match; date not verified
+A3-09-3500m-34An	seawater	SRR10912856;SRR10912857	-68.01	-120	3500	sample depth	Song table 1; title/run match; date not verified
+A5-10-3500m-34An	seawater	SRR10912865;SRR10912866	-67.02	-110	3500	sample depth	Song table 1; title/run match; date not verified
+WA.021	sediment	SRR10156269	-71.45	-102.16	471	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.031	sediment	SRR10156267	-72.46	-104.36	572	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.068	sediment	SRR10156264	-75.2	-176.59	567	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.009	sediment	SRR10156275	-71.42	-91.43	412	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.017	sediment	SRR10156270	-70.48	-95.2	476	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.064	sediment	SRR10156265	-73.16	-129.27	478	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.011	sediment	SRR10156274	-71.42	-93.48	672	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.103	sediment	SRR10156272	-75.5	-166.3	552	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.108	sediment	SRR10156271	-74.4	-168.3	528	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.057	sediment	SRR10156266	-73.3	-129.56	510	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.026	sediment	SRR10156268	-72.3	-104.3	597	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.075	sediment	SRR10156263	-76.2	-170.51	531	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
+WA.098	sediment	SRR10156273	-76.55	-170.0	765	water-column depth above sediment	Song table 1; coordinates agree with BioSample metadata; not sediment-core depth
