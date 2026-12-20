@@ -1,0 +1,22 @@
+experiment_title	runs	library_names	in_song_runs	title_depth_hint_m	bio_sample	status
+A3-09-0m-34An	SRR10912863;SRR10912864	S19-1;S19-2	0	0	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A3-09-1000m-34An	SRR10912858;SRR10912859	S21-1;S21-2	2	1000	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A3-09-300m-34An	SRR10912860;SRR10912861	S20-1;S20-2	2	300	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A3-09-3500m-34An	SRR10912856;SRR10912857	S22-1;S22-2	2	3500	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A4-07-0m-34An	SRR10912880;SRR10912881	S14-1;S14-2	0	0	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A4-07-1000m-34An	SRR10912876;SRR10912877	S12-1;S12-2	2	1000	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A4-07-3000m-34An	SRR10912874;SRR10912875	S13-1;S13-2	2	3000	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A4-07-300m-34An	SRR10912878;SRR10912879	S11-1;S11-2	2	300	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A5-10-0m-34An	SRR10912871;SRR10912872	S15-1;S15-2	0	0	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A5-10-1000m-34An	SRR10912867;SRR10912868	S17-1;S17-2	2	1000	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A5-10-300m-34An	SRR10912869;SRR10912870	S16-1;S16-2	2	300	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+A5-10-3500m-34An	SRR10912865;SRR10912866	S18-1;S18-2	2	3500	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW042-0m-34An	SRR10912849;SRR10912850	S32-1;S32-2	0	0	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW044-0m-34An	SRR10912852;SRR10912853	S31-1;S31-2	0	0	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW048-33An	SRR10912904;SRR10912905	S05-1;S05-2	0		SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW050-0m-34An	SRR10912854;SRR10912855	S30-1;S30-2	0	0	SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW051-33An	SRR10912862;SRR10912873	S06-1;S06-2	0		SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW056-33An	SRR10912840;SRR10912851	S07-1;S07-2	0		SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW064-33An	SRR10912818;SRR10912829	S08-1;S08-2	0		SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW072-33An	SRR10912796;SRR10912807	S09-1;S09-2	0		SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
+UW073-33An	SRR10912892;SRR10912903	S10-1;S10-2	0		SAMN13674977	title groups inferred; read pairing and original sample location not independently verified
