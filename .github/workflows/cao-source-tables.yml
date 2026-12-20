@@ -1,0 +1,59 @@
+name: Acquire Cao polar metagenome supplementary tables
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cao-source-tables.yml'
+permissions:
+  contents: write
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Acquire and inspect source tables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/results
+          curl -fsSL --retry 2 --retry-all-errors --connect-timeout 25 --max-time 300 --max-filesize 100000000 -o work/supplement.zip https://www.ebi.ac.uk/europepmc/webservices/rest/PMC7119284/supplementaryFiles
+          python3 -m pip install --user openpyxl==3.1.5
+          python3 - <<'PY'
+          import csv, hashlib, json, zipfile
+          from pathlib import Path
+          from openpyxl import load_workbook
+          out=Path("work/results"); archive=Path("work/supplement.zip")
+          (out/"archive-sha256.txt").write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+"  supplementaryFiles.zip\n")
+          with zipfile.ZipFile(archive) as z:
+              bad=z.testzip()
+              if bad: raise RuntimeError("corrupt ZIP entry "+bad)
+              entries=z.infolist()
+              (out/"archive-inventory.json").write_text(json.dumps([{"name":x.filename,"size":x.file_size} for x in entries],indent=2)+"\n")
+              xlsx=[x for x in entries if x.filename.lower().endswith(".xlsx")]
+              if not xlsx: raise RuntimeError("No XLSX tables in Europe PMC supplement")
+              for i,item in enumerate(xlsx,1):
+                  if item.file_size>20000000: raise RuntimeError("Unexpectedly large worksheet")
+                  src=out/("source-table-%02d.xlsx"%i);src.write_bytes(z.read(item))
+                  book=load_workbook(src,read_only=True,data_only=True)
+                  for j,sh in enumerate(book.worksheets,1):
+                      dest=out/("source-table-%02d-sheet-%02d.tsv"%(i,j))
+                      with dest.open("w",encoding="utf-8",newline="") as f:
+                          w=csv.writer(f,delimiter="\t",lineterminator="\n")
+                          for row in sh.iter_rows(values_only=True):
+                              w.writerow(["" if x is None else str(x) for x in row])
+                      if not dest.stat().st_size: dest.unlink()
+                      print(item.filename,sh.title,sh.max_row,sh.max_column)
+          with (out/"SHA256SUMS.txt").open("w") as f:
+              for p in sorted(out.iterdir()):
+                  if p.name!="SHA256SUMS.txt": f.write(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n")
+          PY
+      - name: Publish source tables
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=cao-polar-supplement-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists, inspect before retry"; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "Cao polar seawater supplementary tables" --notes "Cao et al. DOI 10.1186/s40168-020-00826-9 CC BY 4.0; original workbooks from Europe PMC and TSV exports. ZIP CRC and SHA-256 recorded; publisher checksum not verified. Some rows may describe Arctic or external reference samples."
