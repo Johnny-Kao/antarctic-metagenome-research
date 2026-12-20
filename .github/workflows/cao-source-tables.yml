@@ -1,4 +1,4 @@
-name: Acquire Cao polar metagenome supplementary tables
+name: Acquire Cao polar MAG reference table
 on:
   workflow_dispatch:
   push:
@@ -9,51 +9,36 @@ permissions:
 jobs:
   acquire:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 8
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Acquire and inspect source tables
+      - name: Retrieve publisher MAG workbook
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p work/results
-          curl -fsSL --retry 2 --retry-all-errors --connect-timeout 25 --max-time 300 --max-filesize 100000000 -o work/supplement.zip https://www.ebi.ac.uk/europepmc/webservices/rest/PMC7119284/supplementaryFiles
+          mkdir -p work
+          curl -fsSL --retry 2 --connect-timeout 15 --max-time 90 --max-filesize 20000000 -o work/source-mag-table.xlsx 'https://static-content.springer.com/esm/art%3A10.1186%2Fs40168-020-00826-9/MediaObjects/40168_2020_826_MOESM6_ESM.xlsx'
           python3 -m pip install --user openpyxl==3.1.5
           python3 - <<'PY'
-          import csv, hashlib, json, zipfile
+          import csv,hashlib,json
           from pathlib import Path
           from openpyxl import load_workbook
-          out=Path("work/results"); archive=Path("work/supplement.zip")
-          (out/"archive-sha256.txt").write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+"  supplementaryFiles.zip\n")
-          with zipfile.ZipFile(archive) as z:
-              bad=z.testzip()
-              if bad: raise RuntimeError("corrupt ZIP entry "+bad)
-              entries=z.infolist()
-              (out/"archive-inventory.json").write_text(json.dumps([{"name":x.filename,"size":x.file_size} for x in entries],indent=2)+"\n")
-              xlsx=[x for x in entries if x.filename.lower().endswith(".xlsx")]
-              if not xlsx: raise RuntimeError("No XLSX tables in Europe PMC supplement")
-              for i,item in enumerate(xlsx,1):
-                  if item.file_size>20000000: raise RuntimeError("Unexpectedly large worksheet")
-                  src=out/("source-table-%02d.xlsx"%i);src.write_bytes(z.read(item))
-                  book=load_workbook(src,read_only=True,data_only=True)
-                  for j,sh in enumerate(book.worksheets,1):
-                      dest=out/("source-table-%02d-sheet-%02d.tsv"%(i,j))
-                      with dest.open("w",encoding="utf-8",newline="") as f:
-                          w=csv.writer(f,delimiter="\t",lineterminator="\n")
-                          for row in sh.iter_rows(values_only=True):
-                              w.writerow(["" if x is None else str(x) for x in row])
-                      if not dest.stat().st_size: dest.unlink()
-                      print(item.filename,sh.title,sh.max_row,sh.max_column)
-          with (out/"SHA256SUMS.txt").open("w") as f:
-              for p in sorted(out.iterdir()):
-                  if p.name!="SHA256SUMS.txt": f.write(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n")
+          p=Path("work");book=load_workbook(p/"source-mag-table.xlsx",data_only=True,read_only=True);info=[]
+          for i,s in enumerate(book.worksheets,1):
+              dest=p/("sheet-%02d.tsv"%i)
+              with dest.open("w",encoding="utf8",newline="") as f:
+                  w=csv.writer(f,delimiter="\t",lineterminator="\n")
+                  for row in s.iter_rows(values_only=True):w.writerow(["" if v is None else str(v) for v in row])
+              if dest.stat().st_size==0:dest.unlink()
+              info.append({"sheet":s.title,"rows":s.max_row,"columns":s.max_column})
+          (p/"workbook-info.json").write_text(json.dumps(info,indent=2)+"\n")
+          with (p/"SHA256SUMS.txt").open("w") as f:
+              for z in sorted(p.iterdir()):
+                  if z.is_file() and z.name!="SHA256SUMS.txt":f.write(hashlib.sha256(z.read_bytes()).hexdigest()+"  "+z.name+"\n")
+          print(json.dumps(info))
           PY
-      - name: Publish source tables
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag=cao-polar-supplement-v1
-          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists, inspect before retry"; exit 1; fi
-          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "Cao polar seawater supplementary tables" --notes "Cao et al. DOI 10.1186/s40168-020-00826-9 CC BY 4.0; original workbooks from Europe PMC and TSV exports. ZIP CRC and SHA-256 recorded; publisher checksum not verified. Some rows may describe Arctic or external reference samples."
+          tag=cao-mag-table-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; stop"; exit 1; fi
+          gh release create "$tag" work/* --target "$GITHUB_SHA" --title "Cao polar MAG source table" --notes "Publisher supplementary Table S5, Cao et al. DOI 10.1186/s40168-020-00826-9 CC BY 4.0. Workbook opened and SHA-256 recorded; source publisher checksum not independently available. Dataset includes both poles."
