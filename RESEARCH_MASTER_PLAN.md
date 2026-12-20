@@ -196,3 +196,6 @@
 **Phase 3／5：** 作者 186 個 MAG 的描述性盤點完成；[六個 MAG 的 CheckM2 品質試驗](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50531273477)成功，三個內建控制符合預設容差。[結果與校驗資料](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/checkm2-six-mag-pilot-v1)和六個數值見 [checkpoint](research/2026-12-20-sra-verification-and-checkm2.md)。試驗估計不等於實驗驗證，也不判定物種；六個 MAG 並非代表性樣本。
 
 下一步：依使用者指示先完成 [ACE／Palmer 資料準備與待確認事項](research/2026-12-20-ace-palmer-data-readiness.md)，釐清深水漏瓶與樣本關係、Palmer 採樣資料、參考基因組與品質控制；目前物種分析 HOLD，pilot 尚未最終選定；另核對 49 個 ENA FASTQ 批次任務與獨立重組驗證，處理缺檔及失敗；依 [資料適用性審查](research/2026-12-20-dataset-suitability-audit.md) 與 [ACE 生態梯度與研究假設框架](research/2026-12-20-ace-ecological-search-framework.md) 使用已取得的 [ACE 樣本與 run 對照表](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/ace-sample-crosswalk-v1)，核對 PRJEB83083 的深度、顆粒分級及環境 metadata，建立可檢驗對照；相關來源見 [DNA 資料清單](research/2026-12-20-antarctic-dna-data-discovery.md)；核對其他候選資料的重疊和代表性，先選小規模比較，再決定擴充；補齊原作者方法與表格，設計具日期和版本的分類比對與完整 MAG 品質評估。H1–H3 尚未測試，沒有已識別的新物種候選。
+
+
+**2026-12-20 擴充樣本地圖：** 新增羅斯冰棚 9 筆及威德爾海 5 筆 metagenomic DNA 樣本／run／FASTQ 中繼資料，未下載原始讀段；確認 Song 13 個既有海底樣本分布與重複來源。羅斯深度基準與威德爾海一筆日期存在來源衝突，須保留標記。完整來源、限制與後續事項見 [Ross／Weddell checkpoint](research/2026-12-20-ross-weddell-sample-map-checkpoint.md)；物種分析仍 HOLD，其他來源與跨資料集去重仍 PARTIAL。
