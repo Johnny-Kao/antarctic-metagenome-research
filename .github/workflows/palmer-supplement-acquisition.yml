@@ -1,0 +1,57 @@
+name: Acquire Palmer supplementary data
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  supplement:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download and verify article supplementary tables
+        run: |
+          set -euo pipefail
+          mkdir -p work/results
+          curl -fsSL --retry 2 --retry-all-errors --connect-timeout 30 --max-time 480 --max-filesize 150000000 -o work/supplement.zip https://www.ebi.ac.uk/europepmc/webservices/rest/PMC10232865/supplementaryFiles
+          python3 -m pip install --quiet --user openpyxl==3.1.5
+          python3 - <<'PY'
+          import csv,hashlib,json,zipfile
+          from pathlib import Path
+          from openpyxl import load_workbook
+          out=Path("work/results")
+          archive=Path("work/supplement.zip")
+          (out/"source-archive-sha256.txt").write_text(hashlib.sha256(archive.read_bytes()).hexdigest()+"  supplementaryFiles.zip\n")
+          with zipfile.ZipFile(archive) as z:
+              bad=z.testzip()
+              if bad: raise ValueError(f"corrupt supplementary archive member {bad}")
+              listing=[{"name":x.filename,"size":x.file_size} for x in z.infolist()]
+              (out/"source-archive-list.json").write_text(json.dumps(listing,indent=2)+"\n")
+              for n,expected in [(1,14713),(3,34354),(4,48804)]:
+                  target=f"table_{n}.xlsx"
+                  matches=[x for x in z.infolist() if x.filename.lower().split("/")[-1]==target]
+                  if len(matches)!=1:
+                      raise ValueError(f"Missing or ambiguous {target}: {matches}; names {[x.filename for x in z.infolist()]}")
+                  data=z.read(matches[0])
+                  if len(data)!=expected: raise ValueError(f"Unexpected size for {target}: {len(data)}")
+                  (out/target).write_bytes(data)
+                  w=load_workbook(out/target,read_only=True,data_only=True)
+                  for i,sh in enumerate(w.worksheets,1):
+                      with open(out/f"table_{n}-sheet-{i}.tsv","w",newline="",encoding="utf8") as f:
+                          writer=csv.writer(f,delimiter="\t",lineterminator="\n")
+                          for row in sh.iter_rows(values_only=True):
+                              writer.writerow(["" if x is None else str(x) for x in row])
+                      print(f"{target}: sheet {i} {sh.title} rows={sh.max_row} cols={sh.max_column}")
+          with open(out/"SHA256SUMS.txt","w") as f:
+              for p in sorted(out.iterdir()):
+                  if p.is_file() and p.name!="SHA256SUMS.txt":
+                      f.write(hashlib.sha256(p.read_bytes()).hexdigest()+"  "+p.name+"\n")
+          PY
+      - name: Publish source tables and inspection exports
+        run: |
+          set -euo pipefail
+          tag=palmer-article-supplement-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry." >&2; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "Palmer original paper supplementary tables" --notes "Dutta et al. DOI 10.3389/fmicb.2023.1168507 (CC BY). Original Tables S1, S3 and S4 obtained from Europe PMC. File lengths checked against article XML metadata; SHA-256 captured, no author-published cryptographic checksum available. TSVs are data-only exports; preserve and consult original workbooks."
