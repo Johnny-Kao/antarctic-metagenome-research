@@ -1,0 +1,113 @@
+name: Acquire first Tara 085 candidate FASTQ files
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/tara-first-raw-acquisition.yml'
+permissions:
+  contents: write
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv,json,os
+          chosen={"ERR599176","ERR599104","ERR599125"}
+          found=set();tasks=[]
+          with open("data/manifests/tara-084-085-bacterial-shotgun-20261220.tsv",newline="") as f:
+              for x in csv.DictReader(f,delimiter="\t"):
+                  if x["run"] not in chosen:continue
+                  if x["station"]!="TARA_085": raise ValueError("Unexpected station")
+                  found.add(x["run"])
+                  urls=x["fastq_ftp"].split(";");sizes=x["fastq_bytes"].split(";");hashes=x["fastq_md5"].split(";")
+                  if len(urls)!=2 or len(sizes)!=2 or len(hashes)!=2:raise ValueError("Unexpected paired FASTQ layout")
+                  for url,size,digest in zip(urls,sizes,hashes):
+                      if not url.startswith("ftp.sra.ebi.ac.uk/vol1/fastq/") or not size.isdigit() or len(digest)!=32:raise ValueError("Invalid ENA file metadata")
+                      tasks.append({"run":x["run"],"file":url.rsplit("/",1)[-1],"url":"https://"+url,"size":int(size),"md5":digest})
+          if found!=chosen or len(tasks)!=6:raise ValueError("Unexpected selected samples or file count")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:print("matrix="+json.dumps({"include":tasks},separators=(",",":")),file=f)
+          print("Three preselected Tara 085 candidate runs, six FASTQ files; no biological analysis")
+          PY
+  download:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ matrix.run }}
+      FILE: ${{ matrix.file }}
+      EXPECTED_SIZE: ${{ matrix.size }}
+      EXPECTED_MD5: ${{ matrix.md5 }}
+      URL: ${{ matrix.url }}
+    steps:
+      - name: Download and validate each source FASTQ
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          cd work
+          tag="ena-fastq-file-${FILE%.fastq.gz}"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists, inspect before retry"; exit 1; fi
+          offset=0
+          block=16777216
+          while (( offset < EXPECTED_SIZE )); do
+            end=$((offset + block - 1))
+            if (( end >= EXPECTED_SIZE )); then end=$((EXPECTED_SIZE - 1)); fi
+            expected=$((end-offset+1))
+            success=0
+            for attempt in {1..15}; do
+              rm -f range.tmp headers.tmp
+              if curl --silent --show-error --fail --location --connect-timeout 25 --max-time 150 --max-filesize "$block" --range "$offset-$end" -D headers.tmp -o range.tmp "$URL"; then
+                if python3 - "$offset" "$end" "$EXPECTED_SIZE" "$expected" <<'PY'
+          import os,re,sys
+          start,end,total,size=map(int,sys.argv[1:])
+          headers=open("headers.tmp",encoding="latin1").read()
+          matches=re.findall(r"(?im)^content-range:\\s*bytes\\s+(\\d+)-(\\d+)/(\\d+)\\s*$",headers)
+          if not matches or tuple(map(int,matches[-1]))!=(start,end,total) or os.path.getsize("range.tmp")!=size:raise SystemExit("Invalid range response")
+          PY
+                then success=1;break;fi
+              fi
+              sleep 10
+            done
+            if (( success != 1 )); then echo "Range failed after bounded retries"; exit 1; fi
+            cat range.tmp >> "$FILE"
+            offset=$((end + 1))
+          done
+          rm -f range.tmp headers.tmp
+          printf '%s  %s\n' "$EXPECTED_MD5" "$FILE" | tee ena-md5.txt | md5sum -c
+          sha256sum "$FILE" > original-sha256.txt
+          gzip -t "$FILE"
+      - name: Publish verified source files in parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          tag="ena-fastq-file-${FILE%.fastq.gz}"
+          split -b 1900000000 -d -a 3 "$FILE" "$FILE.part"
+          sha256sum "$FILE".part* > parts-sha256.txt
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "ENA FASTQ $FILE" --notes "Tara Oceans PRJEB1787, ENA FASTQ. ENA MD5 and gzip integrity checked before splitting. Reassemble in order and verify source MD5 and SHA-256. Sample selection provisional; this is not a biological analysis."
+          gh release upload "$tag" "$FILE".part* ena-md5.txt original-sha256.txt parts-sha256.txt
+          gh release view "$tag" --json assets > release-assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected={}
+          for line in Path("parts-sha256.txt").read_text().splitlines():
+              digest,name=line.split(maxsplit=1);expected[name.strip()]="sha256:"+digest
+          got={x["name"]:x.get("digest") for x in json.loads(Path("release-assets.json").read_text())["assets"]}
+          for name,digest in expected.items():
+              if got.get(name)!=digest:raise SystemExit("Uploaded digest mismatch: "+name)
+          print("Verified upload digests:",len(expected))
+          PY
+          gh release edit "$tag" --draft=false
