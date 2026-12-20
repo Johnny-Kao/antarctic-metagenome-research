@@ -199,3 +199,6 @@
 
 
 **2026-12-20 擴充樣本地圖：** 新增羅斯冰棚 9 筆及威德爾海 5 筆 metagenomic DNA 樣本／run／FASTQ 中繼資料，未下載原始讀段；確認 Song 13 個既有海底樣本分布與重複來源。羅斯深度基準與威德爾海一筆日期存在來源衝突，須保留標記。完整來源、限制與後續事項見 [Ross／Weddell checkpoint](research/2026-12-20-ross-weddell-sample-map-checkpoint.md)；物種分析仍 HOLD，其他來源與跨資料集去重仍 PARTIAL。
+
+
+**2026-12-20 來源擴充最新 checkpoint：** [各來源樣本覆蓋、取得狀態與未解問題](research/2026-12-20-expanded-coverage-checkpoint.md)。已核對 Cao 原始採樣表 21 個南極樣本標籤與 42 runs，其中 9 組已屬 Song；A4 表層與 300 m 的論文與 ENA 讀段數呈現互換，標記 HOLD。Tara 085 有 5／90／790 m 候選但跨時間與位置。ACE 環境表 11 筆未匹配均確認為 underway 流通採樣，其他環境資料仍待找。已取 Cao 作者採樣及 MAG 表；原始讀段、全面去重和最終對照仍未完成，物種分析 HOLD。
