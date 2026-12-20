@@ -1,0 +1,44 @@
+name: Acquire Cao sampling table
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/cao-sampling-table.yml'
+permissions:
+  contents: write
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Retrieve publisher workbook
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          curl -fsSL --retry 2 --connect-timeout 15 --max-time 90 --max-filesize 20000000 -o work/source.xlsx 'https://static-content.springer.com/esm/art%3A10.1186%2Fs40168-020-00826-9/MediaObjects/40168_2020_826_MOESM2_ESM.xlsx'
+          python3 -m pip install --user openpyxl==3.1.5
+          python3 - <<'PY'
+          import csv,hashlib,json
+          from pathlib import Path
+          from openpyxl import load_workbook
+          p=Path("work"); book=load_workbook(p/"source.xlsx",data_only=True,read_only=True); report=[]
+          for i,s in enumerate(book.worksheets,1):
+              dest=p/("sheet-%02d.tsv"%i)
+              with dest.open("w",encoding="utf8",newline="") as f:
+                  w=csv.writer(f,delimiter="\t",lineterminator="\n")
+                  for row in s.iter_rows(values_only=True):w.writerow(["" if v is None else str(v) for v in row])
+              if dest.stat().st_size==0:dest.unlink()
+              report.append({"sheet":s.title,"rows":s.max_row,"columns":s.max_column})
+          (p/"workbook-info.json").write_text(json.dumps(report,indent=2)+"\n")
+          with (p/"SHA256SUMS.txt").open("w") as f:
+              for z in sorted(p.iterdir()):
+                  if z.is_file() and z.name!="SHA256SUMS.txt":f.write(hashlib.sha256(z.read_bytes()).hexdigest()+"  "+z.name+"\n")
+          print(json.dumps(report))
+          PY
+          tag=cao-sampling-table-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; stop"; exit 1; fi
+          gh release create "$tag" work/* --target "$GITHUB_SHA" --title "Cao polar sampling source table" --notes "Publisher supplementary Table S1, Cao et al. DOI 10.1186/s40168-020-00826-9, CC BY 4.0. Workbook opened and SHA-256 recorded; source publisher checksum not independently available."
