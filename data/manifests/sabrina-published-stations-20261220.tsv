@@ -1,7 +1,7 @@
 source_id	group	latitude_deg	longitude_deg	water_depth_m	water_depths_m	sediment_depths_cm	dna_method	data_status	provenance
-CTD03	water_column	-64.47	115.62	2161	0;50;110;2160		16S/18S amplicon	processed ASV tables located; raw read accession not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
-CTD16	water_column	-64.73	118.70	3361	0;50;125;3361		16S/18S amplicon	processed ASV tables located; raw read accession not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
-CTD05	water_column	-64.55	116.61	2104	0;85;140;2104		16S/18S amplicon	processed ASV tables located; raw read accession not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
-KC02	sediment_core	-64.47	115.62	2161		210-211.5;230-231.5	sedimentary ancient DNA shotgun	processed files located; raw reads and detailed mapping not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
-KC06	sediment_core	-64.73	118.70	3361		0;12-13.5;66-67.5;110-111.5;170-171.5;260-261.5 A;260-261.5 B	sedimentary ancient DNA shotgun	processed files located; raw reads and detailed mapping not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
-KC14	sediment_core	-64.53	116.64	2100		40-41.5;210-211.5;330-331.5	sedimentary ancient DNA shotgun	processed files located; raw reads and detailed mapping not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
+CTD03	water_column	-64.47	115.62	2161	0;50;110;2160		16S/18S amplicon	paper reports ASV tables in portal; file access and raw reads not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
+CTD16	water_column	-64.73	118.70	3361	0;50;125;3361		16S/18S amplicon	paper reports ASV tables in portal; file access and raw reads not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
+CTD05	water_column	-64.55	116.61	2104	0;85;140;2104		16S/18S amplicon	paper reports ASV tables in portal; file access and raw reads not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
+KC02	sediment_core	-64.47	115.62	2161		210-211.5;230-231.5	sedimentary ancient DNA shotgun	paper reports processed data in portal; access and raw reads not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
+KC06	sediment_core	-64.73	118.70	3361		0;12-13.5;66-67.5;110-111.5;170-171.5;260-261.5 A;260-261.5 B	sedimentary ancient DNA shotgun	paper reports processed data in portal; access and raw reads not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
+KC14	sediment_core	-64.53	116.64	2100		40-41.5;210-211.5;330-331.5	sedimentary ancient DNA shotgun	paper reports processed data in portal; access and raw reads not verified	Armbrecht et al. Table 1 doi:10.1029/2022JG007252
