@@ -202,3 +202,6 @@
 
 
 **2026-12-20 來源擴充最新 checkpoint：** [各來源樣本覆蓋、取得狀態與未解問題](research/2026-12-20-expanded-coverage-checkpoint.md)。已核對 Cao 原始採樣表 21 個南極樣本標籤與 42 runs，其中 9 組已屬 Song；A4 表層與 300 m 的論文與 ENA 讀段數呈現互換，標記 HOLD。Tara 085 有 5／90／790 m 候選但跨時間與位置。ACE 環境表 11 筆未匹配均確認為 underway 流通採樣，其他環境資料仍待找。已取 Cao 作者採樣及 MAG 表；原始讀段、全面去重和最終對照仍未完成，物種分析 HOLD。
+
+
+**2026-12-20 最新資料處理：** 見 [ACE／Ross 資料核對及第一批候選](research/2026-12-20-metadata-reconciliation-and-first-shortlist.md)。ACE 11 筆 underway 樣本的船載環境候選已按時間對上並保存品質限制；Ross 16S 原論文所列資料庫之 runs 與 BioSample 地理屬性互相衝突，須暫緩使用；9 筆 DNA 包含各深度重複萃取。Tara 085 三個深度的 6 個候選 FASTQ 已啟動遠端下載與完整性檢查 [run 50603902825](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50603902825)，尚未完成；物種分析持續 HOLD。
