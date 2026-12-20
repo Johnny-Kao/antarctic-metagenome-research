@@ -43,7 +43,12 @@ jobs:
                           writer=csv.writer(f,delimiter="\t",lineterminator="\n")
                           for row in sh.iter_rows(values_only=True):
                               writer.writerow(["" if x is None else str(x) for x in row])
-                      print(f"{target}: sheet {i} {sh.title} rows={sh.max_row} cols={sh.max_column}")
+                      sheet_path=out/f"table_{n}-sheet-{i}.tsv"
+                      if sheet_path.stat().st_size == 0:
+                          sheet_path.unlink()
+                          print(f"{target}: skipped empty sheet {i} {sh.title}")
+                      else:
+                          print(f"{target}: sheet {i} {sh.title} rows={sh.max_row} cols={sh.max_column}")
           with open(out/"SHA256SUMS.txt","w") as f:
               for p in sorted(out.iterdir()):
                   if p.is_file() and p.name!="SHA256SUMS.txt":
