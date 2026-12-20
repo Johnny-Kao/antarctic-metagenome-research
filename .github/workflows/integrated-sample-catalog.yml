@@ -1,0 +1,31 @@
+name: Build integrated Antarctic sample catalog
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/integrated-sample-catalog.yml'
+      - 'scripts/build_integrated_sample_catalog.py'
+permissions:
+  contents: write
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify input and assemble catalog
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          gh release download ace-palmer-sample-map-v1 --pattern ace-palmer-sample-map.tsv --dir work
+          printf '%s\n' '1c01be00b7d4b05a21934f8cda1e8370e895cc680e6c55407d79be0a4761cb05  work/ace-palmer-sample-map.tsv' | sha256sum -c
+          python3 scripts/build_integrated_sample_catalog.py
+      - name: Publish machine-readable map
+        run: |
+          set -euo pipefail
+          tag=integrated-sample-catalog-v1
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry"; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "Antarctic research integrated sample catalog" --notes "Metadata compilation only. Record units differ, overlaps not fully eliminated, geographic coverage is not area coverage. See source/flags, depth reference and summary. FASTQ not downloaded merely because locations are recorded."
