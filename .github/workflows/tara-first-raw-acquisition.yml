@@ -73,7 +73,7 @@ jobs:
           import os,re,sys
           start,end,total,size=map(int,sys.argv[1:])
           headers=open("headers.tmp",encoding="latin1").read()
-          matches=re.findall(r"(?im)^content-range:\\s*bytes\\s+(\\d+)-(\\d+)/(\\d+)\\s*$",headers)
+          matches=re.findall(r"(?im)^content-range:\s*bytes\s+(\d+)-(\d+)/(\d+)\s*$",headers)
           if not matches or tuple(map(int,matches[-1]))!=(start,end,total) or os.path.getsize("range.tmp")!=size:raise SystemExit("Invalid range response")
           PY
                 then success=1;break;fi
