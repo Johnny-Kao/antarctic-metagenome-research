@@ -1,0 +1,108 @@
+name: Real-data one percent assembly diagnostic
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/wa075-one-percent-diagnostic.yml'
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  MEGAHIT_IMAGE: quay.io/biocontainers/megahit@sha256:08798a4ea02e792fcf38286ba6bfa702c6ffe4d809981e3839bf17d306965972
+jobs:
+  sample-and-assemble:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Verify saved WA075 filtered reads
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/input work/sample work/results
+          df -h . | tee work/results/disk.txt
+          free -h | tee work/results/memory.txt
+          gh release view wa075-one-percent-diagnostic-v1 >/dev/null 2>&1 && { echo "Release exists; inspect first"; exit 1; }
+          cd work/input
+          gh release download pilot-wa075-fastp-v1 --pattern 'qc_R*.part*' --pattern parts-sha256.txt --pattern filtered-fastq-sha256.txt
+          printf '%s  %s\n' '68be2260a7a2c66fd4a8481946a57c289e0334a47a9988bf587ab63055b8dc3f' parts-sha256.txt | sha256sum -c
+          printf '%s  %s\n' 'f9d69b56117952802da4c0f4d8145463426b813635ae738fca65218b27e34396' filtered-fastq-sha256.txt | sha256sum -c
+          sha256sum -c parts-sha256.txt
+          cat qc_R1.fastq.gz.part* > qc_R1.fastq.gz
+          cat qc_R2.fastq.gz.part* > qc_R2.fastq.gz
+          sha256sum -c filtered-fastq-sha256.txt
+          rm qc_R*.part*
+      - name: Sample whole paired library at one percent
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import gzip,json,random,sys
+          from pathlib import Path
+          seed=20261221
+          rng=random.Random(seed)
+          total=0;selected=0
+          with gzip.open("work/input/qc_R1.fastq.gz","rb") as a, gzip.open("work/input/qc_R2.fastq.gz","rb") as b, gzip.open("work/sample/R1.fastq.gz","wb",compresslevel=1) as x, gzip.open("work/sample/R2.fastq.gz","wb",compresslevel=1) as y:
+              while True:
+                  h1=a.readline();h2=b.readline()
+                  if not h1 and not h2:break
+                  if not h1 or not h2:raise SystemExit("paired files differ in record count")
+                  r1=(h1,a.readline(),a.readline(),a.readline())
+                  r2=(h2,b.readline(),b.readline(),b.readline())
+                  if not all(r1) or not all(r2) or not h1.startswith(b"@") or not h2.startswith(b"@") or not r1[2].startswith(b"+") or not r2[2].startswith(b"+"):raise SystemExit("invalid FASTQ record")
+                  if len(r1[1].rstrip(b"\r\n"))!=len(r1[3].rstrip(b"\r\n")) or len(r2[1].rstrip(b"\r\n"))!=len(r2[3].rstrip(b"\r\n")):raise SystemExit("sequence/quality length mismatch")
+                  k1=h1.split()[0].removesuffix(b"/1");k2=h2.split()[0].removesuffix(b"/2")
+                  if k1!=k2:raise SystemExit("paired read identifiers differ: "+repr((k1,k2)))
+                  total+=1
+                  if rng.random()<0.01:
+                      selected+=1;x.writelines(r1);y.writelines(r2)
+                  if total%1000000==0:print("Processed pairs:",total,"selected:",selected,flush=True)
+          if total!=16614002 or selected<1000:raise SystemExit("Unexpected input or sample count")
+          Path("work/results/sampling.json").write_text(json.dumps({"source":"pilot-wa075-fastp-v1","source_run":"SRR10156263","total_pairs":total,"selected_pairs":selected,"sampling":"seeded Bernoulli by paired read","probability":0.01,"seed":seed,"python":sys.version,"scope":"diagnostic subsample; no species claim"},indent=2)+"\n")
+          print("Done. Total pairs:",total,"selected:",selected,flush=True)
+          PY
+          sha256sum work/sample/*.fastq.gz > work/results/sample-sha256.txt
+          gzip -t work/sample/R1.fastq.gz work/sample/R2.fastq.gz
+          rm work/input/qc_R1.fastq.gz work/input/qc_R2.fastq.gz
+      - name: Assemble real-data subset
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$MEGAHIT_IMAGE"
+          docker run --rm --memory 6g --cpus 2 --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint megahit "$MEGAHIT_IMAGE" --version 2>&1 | tee work/results/megahit-version.txt
+          start=$(date +%s)
+          docker run --rm --memory 6g --cpus 2 --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint megahit "$MEGAHIT_IMAGE" -1 /work/sample/R1.fastq.gz -2 /work/sample/R2.fastq.gz -o /work/assembly -t 2 -m 4000000000 2>&1 | tee work/results/megahit.log
+          echo "$(( $(date +%s) - start ))" > work/results/assembly-seconds.txt
+          test -s work/assembly/final.contigs.fa
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          lens=[];n=0
+          for line in Path("work/assembly/final.contigs.fa").open():
+              if line.startswith(">"):
+                  if n:lens.append(n)
+                  n=0
+              else:n+=len(line.strip())
+          if n:lens.append(n)
+          if not lens:raise SystemExit("No contigs")
+          lens.sort(reverse=True);total=sum(lens);cum=0;n50=None
+          for z in lens:
+              cum+=z
+              if cum*2>=total:n50=z;break
+          Path("work/results/assembly-summary.json").write_text(json.dumps({"contigs":len(lens),"total_bases":total,"n50":n50,"longest":lens[0],"interpretation":"1% diagnostic only, not a species novelty analysis"},indent=2)+"\n")
+          PY
+          sha256sum work/assembly/final.contigs.fa > work/results/contigs-sha256.txt
+          gzip -c work/assembly/final.contigs.fa > work/results/contigs.fa.gz
+      - name: Publish diagnostic evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create wa075-one-percent-diagnostic-v1 work/results/* work/sample/*.fastq.gz --target "$GITHUB_SHA" --title "WA075 real-data one-percent assembly diagnostic" --notes "Fixed-seed paired read subsample, 1 percent. Diagnostic of MEGAHIT execution, not evidence for biological novelty or full-data feasibility."
+      - name: Retain diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wa075-one-percent-diagnostics
+          path: work/results/
+          if-no-files-found: ignore
+          retention-days: 30
