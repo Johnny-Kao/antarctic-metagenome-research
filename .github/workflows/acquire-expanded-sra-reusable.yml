@@ -1,0 +1,108 @@
+name: Reusable validated NCBI SRA acquisition
+on:
+  workflow_call:
+    inputs:
+      accession:
+        required: true
+        type: string
+      dataset:
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ inputs.accession }}
+      DATASET: ${{ inputs.dataset }}
+    steps:
+      - name: Install validator and resolve official source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/results
+          test "$DATASET" = ACE -o "$DATASET" = Palmer
+          [[ "$RUN_ACCESSION" =~ ^(ERR|SRR)[0-9]+$ ]]
+          tag="normalized-sra-$RUN_ACCESSION"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release already exists; inspect before retry"; exit 1; fi
+          df -h . | tee work/results/disk.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit
+          vdb-validate --version > work/results/vdb-version.txt 2>&1
+          python3 - <<'PY'
+          import json,os,re,shutil,time,urllib.parse,urllib.request,xml.etree.ElementTree as ET
+          from pathlib import Path
+          run=os.environ["RUN_ACCESSION"]
+          root="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
+          def fetch(url):
+              for attempt in range(6):
+                  try:
+                      req=urllib.request.Request(url,headers={"User-Agent":"Antarctic-metagenome-research/1.0"})
+                      with urllib.request.urlopen(req,timeout=60) as f:return f.read()
+                  except Exception:
+                      if attempt==5:raise
+                      time.sleep(2**attempt)
+          query=urllib.parse.urlencode({"db":"sra","term":run,"retmax":"5"})
+          es=ET.fromstring(fetch(root+"esearch.fcgi?"+query))
+          ids=[x.text for x in es.findall("./IdList/Id")]
+          if len(ids)!=1:raise SystemExit("Expected one exact run search ID, got "+str(ids))
+          meta=ET.fromstring(fetch(root+"efetch.fcgi?"+urllib.parse.urlencode({"db":"sra","id":ids[0]})))
+          runs=[x for x in meta.findall(".//RUN") if x.get("accession")==run]
+          if len(runs)!=1:raise SystemExit("Run mismatch in NCBI response")
+          files=[x for x in runs[0].findall(".//SRAFile") if x.get("semantic_name")=="SRA Normalized"]
+          if len(files)!=1:raise SystemExit("NCBI normalized SRA missing or ambiguous")
+          x=files[0].attrib
+          url=x.get("url","");size=int(x.get("size","0"));md5=x.get("md5","")
+          expected="https://sra-pub-run-odp.s3.amazonaws.com/sra/"+run+"/"+run
+          if url!=expected or size<=0 or not re.fullmatch(r"[0-9a-f]{32}",md5):raise SystemExit("Unexpected source object metadata")
+          free=shutil.disk_usage(".").free
+          if free < size*2+5_000_000_000:raise SystemExit(f"BLOCKED insufficient disk: source {size}, free {free}, require {size*2+5_000_000_000}")
+          data={"run":run,"dataset":os.environ["DATASET"],"ncbi_esearch_id":ids[0],"source_type":"NCBI SRA Normalized","source_url":url,"source_size":size,"source_md5":md5,"metadata_api":root+"efetch.fcgi?db=sra&id="+ids[0],"note":"Not author submitted FASTQ; no claim of inter-study independence"}
+          Path("work/results/source-metadata.json").write_text(json.dumps(data,indent=2)+"\n")
+          with open(os.environ["GITHUB_ENV"],"a") as f:
+              f.write("SOURCE_URL="+url+"\nSOURCE_SIZE="+str(size)+"\nSOURCE_MD5="+md5+"\n")
+          print("Verified source metadata and disk space:",run,"bytes",size,"available",free)
+          PY
+      - name: Download and validate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          curl -fL --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --continue-at - -o "$RUN_ACCESSION.sra" "$SOURCE_URL"
+          test "$(stat -c %s "$RUN_ACCESSION.sra")" = "$SOURCE_SIZE"
+          printf '%s  %s\n' "$SOURCE_MD5" "$RUN_ACCESSION.sra" | tee results/source-md5.txt | md5sum -c
+          sha256sum "$RUN_ACCESSION.sra" > results/original-sha256.txt
+          vdb-validate "$RUN_ACCESSION.sra" 2>&1 | tee results/vdb-validate.log
+      - name: Preserve and validate uploaded parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          tag="normalized-sra-$RUN_ACCESSION"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release appeared; inspect before retry"; exit 1; fi
+          split -b 1900000000 -d -a 3 "$RUN_ACCESSION.sra" "$RUN_ACCESSION.sra.part"
+          sha256sum "$RUN_ACCESSION".sra.part* > results/parts-sha256.txt
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "NCBI normalized SRA: $RUN_ACCESSION" --notes "NCBI SRA Normalized, not author-submitted FASTQ. Verify parts-sha256.txt, reassemble in numeric order and check original-sha256.txt. See source-metadata.json and vdb-validate.log; archive source and original study retain attribution."
+          gh release upload "$tag" "$RUN_ACCESSION".sra.part* results/*
+          gh release view "$tag" --json assets > results/release-assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          actual={x["name"]:x.get("digest") for x in json.loads(Path("results/release-assets.json").read_text())["assets"]}
+          for line in Path("results/parts-sha256.txt").read_text().splitlines():
+              digest,name=line.split(maxsplit=1)
+              if actual.get(name.strip())!="sha256:"+digest:raise SystemExit("Uploaded part digest mismatch "+name)
+          PY
+          gh release edit "$tag" --draft=false
+      - name: Retain diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sra-diagnostics-${{ inputs.accession }}
+          path: work/results/
+          if-no-files-found: ignore
+          retention-days: 30
