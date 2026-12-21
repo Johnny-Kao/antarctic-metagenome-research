@@ -208,3 +208,6 @@
 
 
 **2026-12-20 樣本整合與顆粒配對：** [v2 樣本總表](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/integrated-sample-catalog-v2) 收錄 334 筆不同單位的紀錄，非獨立樣本數或海域覆蓋百分比。另找到 SOTS 5 組懸浮／下沉顆粒配對的 DNA 中繼資料，適合檢驗顆粒差異，但屬亞南極；第 3 站一筆 ENA 未列 FASTQ，NCBI 有 normalized SRA 登記，尚未下載驗證。10 筆資料已進 [SOTS 清單](data/manifests/sots-sinking-suspended-ena-20261220.tsv)，v3 總表建置狀態、來源衝突及下載情形見 [最新 checkpoint](research/2026-12-20-metadata-reconciliation-and-first-shortlist.md)。持續完成資料核對及完整性確認，最終比較樣本尚未決定，物種分析 HOLD。
+
+
+**2026-12-21 下載狀態與續接：** Tara 三組 run 的作者提交 6 個 FASTQ 已完成首次取得、ENA MD5／gzip 及上傳分片 digest 檢查，尚待獨立重新下載重組；ENA 生成 FASTQ 六個也已跨原始和重試批次完成。SOTS 九個 run 的 18 個 ENA FASTQ 已啟動 [run 50704646054](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50704646054)；另一個 SOTS run 已啟動 NCBI SRA [run 50704671784](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50704671784)。Song 剩餘兩個失敗 FASTQ 啟動 [retry 50704687843](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50704687843)；其他批次持續執行。狀態、限制和下一步見 [checkpoint](research/2026-12-20-metadata-reconciliation-and-first-shortlist.md)，完成與否以即時 Actions 和 Releases 為準。其他候選來源尚須逐項核對，物種分析 HOLD。
