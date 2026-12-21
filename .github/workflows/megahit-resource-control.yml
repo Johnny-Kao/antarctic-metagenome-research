@@ -1,0 +1,89 @@
+name: MEGAHIT resource configuration control
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/megahit-resource-control.yml'
+permissions:
+  contents: write
+env:
+  MEGAHIT_IMAGE: quay.io/biocontainers/megahit@sha256:08798a4ea02e792fcf38286ba6bfa702c6ffe4d809981e3839bf17d306965972
+jobs:
+  control:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - threads: 2
+            graph_memory: 4000000000
+            container_memory: 6g
+          - threads: 4
+            graph_memory: 8000000000
+            container_memory: 10g
+    steps:
+      - name: Generate deterministic paired-read positive control
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/input work/results
+          python3 - <<'PY'
+          import json,random,hashlib
+          from pathlib import Path
+          rng=random.Random(20261221)
+          ref="".join(rng.choices("ACGT",k=200000))
+          p=Path("work/input")
+          (p/"reference.fa").write_text(">synthetic_control\n"+ref+"\n")
+          table=str.maketrans("ACGT","TGCA")
+          with (p/"R1.fastq").open("w") as a,(p/"R2.fastq").open("w") as b:
+              for i in range(20000):
+                  start=rng.randrange(0,len(ref)-350)
+                  one=ref[start:start+150]
+                  two=ref[start+200:start+350].translate(table)[::-1]
+                  a.write(f"@control_{i}/1\n{one}\n+\n"+("I"*150)+"\n")
+                  b.write(f"@control_{i}/2\n{two}\n+\n"+("I"*150)+"\n")
+          Path("work/results/input-description.json").write_text(json.dumps({"seed":20261221,"reference_length":len(ref),"pairs":20000,"read_length":150,"insert_length":350,"reference_sha256":hashlib.sha256(ref.encode()).hexdigest(),"sample_type":"synthetic positive control"},indent=2)+"\n")
+          PY
+          sha256sum work/input/* > work/results/input-files-sha256.txt
+          free -h > work/results/memory.txt
+          df -h . > work/results/disk.txt
+      - name: Run MEGAHIT with pilot settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$MEGAHIT_IMAGE"
+          docker run --rm --memory ${{ matrix.container_memory }} --cpus ${{ matrix.threads }} --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint megahit "$MEGAHIT_IMAGE" --version 2>&1 | tee work/results/version.txt
+          start=$(date +%s)
+          docker run --rm --memory ${{ matrix.container_memory }} --cpus ${{ matrix.threads }} --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint megahit "$MEGAHIT_IMAGE" -1 /work/input/R1.fastq -2 /work/input/R2.fastq -o /work/assembly -t ${{ matrix.threads }} -m ${{ matrix.graph_memory }} 2>&1 | tee work/results/megahit.log
+          echo "$(( $(date +%s) - start ))" > work/results/elapsed-seconds.txt
+          test -s work/assembly/final.contigs.fa
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          ref="".join(Path("work/input/reference.fa").read_text().splitlines()[1:])
+          table=str.maketrans("ACGT","TGCA")
+          contigs=[]
+          for chunk in Path("work/assembly/final.contigs.fa").read_text().split(">"):
+              if chunk:
+                  contigs.append("".join(chunk.splitlines()[1:]).upper())
+          good=[x for x in contigs if len(x)>=500 and (x in ref or x.translate(table)[::-1] in ref)]
+          if not good:raise SystemExit("No >=500-bp contig exactly matches synthetic reference")
+          Path("work/results/result.json").write_text(json.dumps({"control":"synthetic paired reads","contig_count":len(contigs),"longest_bp":max(map(len,contigs)),"exact_reference_matching_contigs_at_least_500bp":len(good),"interpretation":"toy positive control only, not validation of full metagenome or novelty"},indent=2)+"\n")
+          print("Control passed; matched contigs:",len(good))
+          PY
+      - name: Publish control evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="megahit-synthetic-control-${{ matrix.threads }}cpu-v1"
+          gh release view "$tag" >/dev/null 2>&1 && { echo "Release exists; inspect first"; exit 1; }
+          GH_TOKEN="${{ github.token }}" gh release create "$tag" work/results/* --repo "${{ github.repository }}" --target "$GITHUB_SHA" --title "MEGAHIT synthetic control ${{ matrix.threads }} CPU" --notes "Deterministic synthetic paired-read positive control, not a biological result and not evidence that full-scale data will finish."
+      - name: Retain diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: megahit-control-${{ matrix.threads }}cpu
+          path: work/results/
+          if-no-files-found: ignore
+          retention-days: 30
