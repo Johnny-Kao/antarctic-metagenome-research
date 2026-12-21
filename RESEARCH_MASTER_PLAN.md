@@ -308,3 +308,6 @@
 
 
 **2026-12-21 下載狀態與續接：** Tara 三組 run 的作者提交 6 個 FASTQ 已完成首次取得、ENA MD5／gzip 及上傳分片 digest 檢查，尚待獨立重新下載重組；ENA 生成 FASTQ 六個也已跨原始和重試批次完成。SOTS 九個 run 的 18 個 ENA FASTQ 已啟動 [run 50704646054](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50704646054)；另一個 SOTS run 已啟動 NCBI SRA [run 50704671784](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50704671784)。Song 剩餘兩個失敗 FASTQ 啟動 [retry 50704687843](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50704687843)；其他批次持續執行。狀態、限制和下一步見 [checkpoint](research/2026-12-20-metadata-reconciliation-and-first-shortlist.md)，完成與否以即時 Actions 和 Releases 為準。其他候選來源尚須逐項核對，物種分析 HOLD。
+
+
+**2026-12-21 生物學先導試驗已啟動：** 依使用者指示，第一個樣本選定為 Song 的 Ross Sea 沉積物 WA.075／SRR10156263。預登記與工具 digest 見 [pilot 紀錄](research/2026-12-21-biological-pilot-stage-a-b.md)；[run 50736364334](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50736364334) 正在進行 SRA 核對、完整 reads 的 fastp 品質處理，成功後自動執行 MEGAHIT 組裝。開始時未取得過濾或組裝結果；以 live Actions 和 Release 為準。此為 S1.5 的第一個樣本和兩個步驟，非完整 go/no-go；後續 binning、品質、分類、新穎性、污染排除及獨立樣本均待執行。
