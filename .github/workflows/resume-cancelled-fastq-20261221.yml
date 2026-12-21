@@ -1,0 +1,122 @@
+name: Resume thirteen cancelled FASTQ downloads
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/resume-cancelled-fastq-20261221.yml'
+permissions:
+  contents: write
+jobs:
+  inventory:
+    runs-on: ubuntu-26.04
+    outputs:
+      matrix: ${{ steps.manifest.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: manifest
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv,json,os
+          wanted={"SRR10912878.fastq.gz","SRR10912879.fastq.gz","SRR10912859.fastq.gz","SRR10912865.fastq.gz","SRR10912866.fastq.gz","SRR10912868.fastq.gz","SRR10912858.fastq.gz","SRR10912874.fastq.gz","SRR10912856.fastq.gz","SRR10912870.fastq.gz","SRR10912876.fastq.gz","SRR10912877.fastq.gz","SRR10156268_1.fastq.gz"}
+          sources=["data/manifests/PRJNA573088-ena-filereport.tsv","data/manifests/PRJNA588686-selected-runs-ena-filereport.tsv"]
+          tasks=[];found=set()
+          for p in sources:
+              with open(p,newline="") as f:
+                  for row in csv.DictReader(f,delimiter="\t"):
+                      urls=row["fastq_ftp"].split(";");sizes=row["fastq_bytes"].split(";");hashes=row["fastq_md5"].split(";")
+                      if len(urls)!=len(sizes) or len(urls)!=len(hashes):raise ValueError("source fields mismatch")
+                      for url,size,md5 in zip(urls,sizes,hashes):
+                          filename=url.rsplit("/",1)[-1]
+                          if filename not in wanted:continue
+                          if filename in found or not url.startswith("ftp.sra.ebi.ac.uk/vol1/fastq/") or not size.isdigit() or len(md5)!=32:raise ValueError("invalid or duplicate "+filename)
+                          found.add(filename)
+                          tasks.append({"run":row.get("run_accession") or row["run"],"file":filename,"size":int(size),"md5":md5,"url":"https://"+url})
+          if found!=wanted:raise ValueError("missing "+str(wanted-found))
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:print("matrix="+json.dumps({"include":tasks},separators=(",",":")),file=f)
+          print("Resuming thirteen cancelled files only; existing release guard remains active")
+          PY
+  download:
+    needs: inventory
+    runs-on: ubuntu-26.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ matrix.run }}
+      FILE: ${{ matrix.file }}
+      EXPECTED_SIZE: ${{ matrix.size }}
+      EXPECTED_MD5: ${{ matrix.md5 }}
+      URL: ${{ matrix.url }}
+    steps:
+      - name: Download, reconstruct and check ENA FASTQ
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir work
+          cd work
+          df -h .
+          tag="ena-fastq-file-${FILE%.fastq.gz}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release exists; inspect before retrying." >&2; exit 1
+          fi
+          offset=0
+          block=16777216
+          while (( offset < EXPECTED_SIZE )); do
+            end=$((offset + block - 1))
+            if (( end >= EXPECTED_SIZE )); then end=$((EXPECTED_SIZE - 1)); fi
+            expected=$((end - offset + 1))
+            success=0
+            for attempt in {1..15}; do
+              rm -f range.tmp headers.tmp
+              echo "Request $FILE bytes $offset-$end attempt $attempt"
+              if curl --silent --show-error --fail --location --connect-timeout 25 --max-time 150 --max-filesize "$block" --range "$offset-$end" -D headers.tmp -o range.tmp "$URL"; then
+                if python3 - "$offset" "$end" "$EXPECTED_SIZE" "$expected" <<'PY'
+          import os,re,sys
+          start,end,total,size=map(int,sys.argv[1:])
+          h=open("headers.tmp",encoding="latin1").read()
+          matches=re.findall(r"(?im)^content-range:\s*bytes\s+(\d+)-(\d+)/(\d+)\s*$",h)
+          if not matches or tuple(map(int,matches[-1]))!=(start,end,total) or os.path.getsize("range.tmp")!=size:
+              raise SystemExit("Unexpected range response or byte count")
+          PY
+                then success=1; break; fi
+              fi
+              sleep 10
+            done
+            if (( success != 1 )); then echo "Range failed after bounded retries" >&2; exit 1; fi
+            cat range.tmp >> "$FILE"
+            offset=$((end + 1))
+          done
+          rm -f range.tmp headers.tmp
+          printf '%s  %s\n' "$EXPECTED_MD5" "$FILE" | tee ena-md5.txt | md5sum -c
+          sha256sum "$FILE" > original-sha256.txt
+          gzip -t "$FILE"
+      - name: Preserve source file and verify release part digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          tag="ena-fastq-file-${FILE%.fastq.gz}"
+          split -b 1900000000 -d -a 3 "$FILE" "$FILE.part"
+          sha256sum "$FILE".part* > parts-sha256.txt
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "ENA FASTQ $FILE" --notes "ENA FASTQ $RUN from ENA public archive; ENA MD5 and gzip checked before splitting. Reassemble parts in order and verify ENA MD5 and recorded SHA-256. Identity to originally submitted author files is not established."
+          gh release upload "$tag" "$FILE".part* ena-md5.txt original-sha256.txt parts-sha256.txt
+          gh release view "$tag" --json assets > release-assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected={}
+          for line in Path("parts-sha256.txt").read_text().splitlines():
+              digest,name=line.split(maxsplit=1)
+              expected[name.strip()]="sha256:"+digest
+          assets={a["name"]:a.get("digest") for a in json.loads(Path("release-assets.json").read_text())["assets"]}
+          for name,digest in expected.items():
+              if assets.get(name)!=digest:
+                  raise SystemExit(f"Uploaded digest mismatch: {name}")
+          print(f"Verified {len(expected)} uploaded part digests")
+          PY
+          gh release edit "$tag" --draft=false
