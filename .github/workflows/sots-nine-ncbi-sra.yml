@@ -1,0 +1,106 @@
+name: Acquire nine SOTS NCBI SRA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/sots-nine-ncbi-sra.yml'
+permissions:
+  contents: write
+jobs:
+  acquire:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - run: SRR24202166
+            bytes: 1654605658
+            md5: 7dcf0e6c1a7dab901949ec50d6ba6b66
+          - run: SRR24202167
+            bytes: 1677527654
+            md5: 748aa6598b31f222af8ce0694c880b45
+          - run: SRR24202169
+            bytes: 1696598625
+            md5: 987db86f26dd6e899372e795e98d8cb2
+          - run: SRR24202170
+            bytes: 1618593052
+            md5: dc6675acd0be0d7f6b9a99f8fafed06b
+          - run: SRR24202171
+            bytes: 1781126920
+            md5: 5a2f058c5b3d6a9d7bd1647167352dc8
+          - run: SRR24202172
+            bytes: 1685421037
+            md5: 9131bd215bc894dc1fd79545266d376e
+          - run: SRR24202173
+            bytes: 1515305321
+            md5: f350b56408057589470fd58782e8d80b
+          - run: SRR24202174
+            bytes: 1512194684
+            md5: 7d03a8443451d13206a4ad668e377d33
+          - run: SRR24202175
+            bytes: 1745558207
+            md5: 61428805413a9243715404484a85acfe
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    env:
+      RUN_ACCESSION: ${{ matrix.run }}
+      EXPECTED_SIZE: ${{ matrix.bytes }}
+      EXPECTED_MD5: ${{ matrix.md5 }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Install validation tool
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit
+          vdb-validate --version
+      - name: Download and validate NCBI normalized SRA
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="normalized-sra-$RUN_ACCESSION"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect first" >&2; exit 1; fi
+          mkdir work
+          cd work
+          url="https://sra-pub-run-odp.s3.amazonaws.com/sra/$RUN_ACCESSION/$RUN_ACCESSION"
+          curl -fsSL --retry 8 --retry-all-errors --retry-delay 2 --connect-timeout 30 --continue-at - -o "$RUN_ACCESSION.sra" "$url"
+          test "$(stat -c %s "$RUN_ACCESSION.sra")" = "$EXPECTED_SIZE"
+          printf '%s  %s\n' "$EXPECTED_MD5" "$RUN_ACCESSION.sra" | tee ncbi-md5.txt | md5sum -c
+          sha256sum "$RUN_ACCESSION.sra" > original-sha256.txt
+          stat --printf='%s\n' "$RUN_ACCESSION.sra" > original-size-bytes.txt
+          vdb-validate "$RUN_ACCESSION.sra" 2>&1 | tee vdb-validate.log
+          vdb-dump "$RUN_ACCESSION.sra" --info > vdb-info.txt
+          vdb-dump --version > toolkit-version.txt 2>&1
+      - name: Split, verify and save source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          tag="normalized-sra-$RUN_ACCESSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release exists; inspect it before retrying."
+            exit 1
+          fi
+          split -b 1900000000 -d -a 3 "$RUN_ACCESSION.sra" "$RUN_ACCESSION.sra.part"
+          sha256sum "$RUN_ACCESSION".sra.part* > parts-sha256.txt
+          expected=$(cut -d ' ' -f1 original-sha256.txt)
+          reconstructed=$(cat "$RUN_ACCESSION".sra.part* | sha256sum | cut -d ' ' -f1)
+          test "$expected" = "$reconstructed"
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "NCBI normalized SRA: $RUN_ACCESSION" --notes "Normalized SRA archive from https://sra-pub-run-odp.s3.amazonaws.com/sra/$RUN_ACCESSION/$RUN_ACCESSION . Dithugoe et al. 2023, DOI 10.1128/msphere.00420-22; BioProject PRJNA749920; paired particle sample; metadata available in SOTS sample manifest. This is the NCBI-normalized SRA object, not the original ENA FASTQ; its SHA-256 is not expected to match the ENA FASTQ MD5. Reassemble parts in numeric order and verify original-sha256.txt. Locally reassembled before upload; vdb-validate output included."
+          gh release upload "$tag" "$RUN_ACCESSION".sra.part* original-sha256.txt original-size-bytes.txt parts-sha256.txt ncbi-md5.txt vdb-validate.log vdb-info.txt toolkit-version.txt
+          gh release view "$tag" --json assets > uploaded-assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          expected = {}
+          for line in Path("parts-sha256.txt").read_text().splitlines():
+              digest, filename = line.split(maxsplit=1)
+              expected[filename.strip()] = "sha256:" + digest
+          actual = {a["name"]: a.get("digest") for a in json.loads(Path("uploaded-assets.json").read_text())["assets"]}
+          for filename, digest in expected.items():
+              if actual.get(filename) != digest:
+                  raise ValueError(f"Uploaded chunk digest mismatch or unavailable: {filename}")
+          print(f"Verified {len(expected)} uploaded chunks against GitHub API.")
+          PY
+          gh release edit "$tag" --draft=false
