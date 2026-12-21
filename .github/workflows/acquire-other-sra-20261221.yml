@@ -1,0 +1,47 @@
+name: Acquire additional Southern Ocean normalized SRA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/acquire-other-sra-20261221.yml
+permissions:
+  contents: write
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: matrix
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv,json,os,re
+          def read(path):
+              with open(path,newline='') as f:return list(csv.DictReader(f,delimiter='\t'))
+          base='data/manifests/'
+          ross=read(base+'ross-weddell-shotgun-ena-20261220.tsv')
+          cao=read(base+'cao-antarctic-paper-run-crosswalk-20261220.tsv')
+          other=read(base+'cao-kerguelen-scale-sponge-runs-20261220.tsv')
+          tasks=[r['run'] for r in ross]
+          tasks += [run for r in cao if r['in_song']=='NO' for run in r['runs'].split(';')]
+          tasks += [r['run'] for r in other if r['project'] in ('PRJEB37465','PRJNA1192238','PRJNA528189')]
+          existing=[r['run_accession'] for r in read(base+'ace-palmer-ena-raw-inventory-20261221.tsv')]
+          assert len(tasks)==50 and len(set(tasks))==50, 'unexpected additional run count or duplicates'
+          assert not set(tasks).intersection(existing), 'overlap with ACE/Palmer'
+          assert all(re.fullmatch(r'(ERR|SRR)[0-9]+',run) for run in tasks)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('matrix='+json.dumps({'include':[{'accession':x} for x in tasks]},separators=(',',':'))+'\n')
+          print('Additional runs:',len(tasks),'including flagged records; metadata conflicts remain unresolved')
+          PY
+  acquire:
+    needs: inventory
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      dataset: Other
