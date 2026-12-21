@@ -1,0 +1,154 @@
+name: Biological pilot WA075 reads and assembly
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/biological-pilot-wa075.yml'
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  SRA_IMAGE: quay.io/biocontainers/sra-tools@sha256:d388f70b57293aaaab21275ebfc7e6bde9f51103561cda9a36cb410375c12179
+  FASTP_IMAGE: quay.io/biocontainers/fastp@sha256:e497f7d3518f4ea10ec03d0e6f9f311d5f8a6486e94d6e0e2847b257f3a6aa6c
+  MEGAHIT_IMAGE: quay.io/biocontainers/megahit@sha256:08798a4ea02e792fcf38286ba6bfa702c6ffe4d809981e3839bf17d306965972
+jobs:
+  qc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - name: Prepare and verify archived normalized SRA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/source work/results work/reads
+          df -h . | tee work/results/disk.txt
+          free -h | tee work/results/memory.txt
+          python3 -c 'import shutil; assert shutil.disk_usage(".").free >= 16_000_000_000, "Less than 16 GB free: blocked"'
+          gh release view pilot-wa075-fastp-v1 >/dev/null 2>&1 && { echo "Output release already exists"; exit 1; }
+          cd work/source
+          gh release download normalized-sra-SRR10156263 --pattern 'SRR10156263.sra.part*' --pattern parts-sha256.txt --pattern original-sha256.txt
+          printf '%s  %s\n' '54f744b19e11af93498a43de190496e1ef250e5d4608973d21cb0969d3994c4c' parts-sha256.txt | sha256sum -c
+          printf '%s  %s\n' 'd5f0d94301dae9dbb9bfcc53daf04a9210f0c457fd97287e366bff0d2546d362' original-sha256.txt | sha256sum -c
+          sha256sum -c parts-sha256.txt
+          cat SRR10156263.sra.part* > SRR10156263.sra
+          sha256sum -c original-sha256.txt
+          cp original-sha256.txt ../results/source-sha256.txt
+          rm SRR10156263.sra.part*
+      - name: Extract full reads and filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$SRA_IMAGE"
+          docker pull "$FASTP_IMAGE"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$GITHUB_WORKSPACE/work:/work" --entrypoint vdb-validate "$SRA_IMAGE" /work/source/SRR10156263.sra 2>&1 | tee work/results/vdb-validate.log
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$GITHUB_WORKSPACE/work:/work" --entrypoint fastq-dump "$SRA_IMAGE" --version 2>&1 | tee work/results/sra-version.txt
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$GITHUB_WORKSPACE/work:/work" --entrypoint fastq-dump "$SRA_IMAGE" --split-files --gzip --outdir /work/reads /work/source/SRR10156263.sra 2>&1 | tee work/results/extraction.log
+          test -s work/reads/SRR10156263_1.fastq.gz
+          test -s work/reads/SRR10156263_2.fastq.gz
+          gzip -t work/reads/SRR10156263_1.fastq.gz work/reads/SRR10156263_2.fastq.gz
+          rm work/source/SRR10156263.sra
+          docker run --rm --memory 6g --cpus 2 --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint fastp "$FASTP_IMAGE" --version 2>&1 | tee work/results/fastp-version.txt
+          docker run --rm --memory 6g --cpus 2 --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint fastp "$FASTP_IMAGE" --in1 /work/reads/SRR10156263_1.fastq.gz --in2 /work/reads/SRR10156263_2.fastq.gz --out1 /work/reads/qc_R1.fastq.gz --out2 /work/reads/qc_R2.fastq.gz --detect_adapter_for_pe --thread 2 --json /work/results/fastp.json --html /work/results/fastp.html 2>&1 | tee work/results/fastp.log
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          v=json.loads(Path("work/results/fastp.json").read_text())
+          b=v["summary"]["before_filtering"]["total_reads"];a=v["summary"]["after_filtering"]["total_reads"]
+          if not (isinstance(a,int) and isinstance(b,int) and 0<a<=b):raise SystemExit("Invalid read counts")
+          print("Before and after filtering reads:",b,a)
+          PY
+          gzip -t work/reads/qc_R1.fastq.gz work/reads/qc_R2.fastq.gz
+          rm work/reads/SRR10156263_1.fastq.gz work/reads/SRR10156263_2.fastq.gz
+      - name: Save filtered reads and evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work/reads
+          sha256sum qc_R1.fastq.gz qc_R2.fastq.gz > ../results/filtered-fastq-sha256.txt
+          for f in qc_R1.fastq.gz qc_R2.fastq.gz; do split -b 1900000000 -d -a 3 "$f" "$f.part"; done
+          sha256sum qc_R*.part* > ../results/parts-sha256.txt
+          gh release create pilot-wa075-fastp-v1 --draft --target "$GITHUB_SHA" --title "WA.075 filtered reads pilot" --notes "SRR10156263 normalized SRA to fastp paired reads. Reassemble numeric chunks and verify checksums. Scientific prefilter for one sample; no species claim."
+          gh release upload pilot-wa075-fastp-v1 qc_R*.part* ../results/*
+          gh release view pilot-wa075-fastp-v1 --json assets > ../results/assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          assets={x["name"]:x.get("digest") for x in json.loads(Path("../results/assets.json").read_text())["assets"]}
+          for line in Path("../results/parts-sha256.txt").read_text().splitlines():
+              digest,name=line.split(maxsplit=1)
+              if assets.get(name.strip())!="sha256:"+digest:raise SystemExit("Uploaded digest mismatch "+name)
+          PY
+          gh release edit pilot-wa075-fastp-v1 --draft=false
+      - name: Preserve diagnostics if needed
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wa075-fastp-diagnostics
+          path: work/results/
+          if-no-files-found: ignore
+          retention-days: 30
+  assembly:
+    needs: qc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Fetch filtered reads and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/input work/results
+          df -h . | tee work/results/disk.txt
+          free -h | tee work/results/memory.txt
+          python3 -c 'import shutil; assert shutil.disk_usage(".").free >= 16_000_000_000, "Less than 16 GB free: blocked"'
+          gh release view pilot-wa075-megahit-v1 >/dev/null 2>&1 && { echo "Output release already exists"; exit 1; }
+          cd work/input
+          gh release download pilot-wa075-fastp-v1 --pattern 'qc_R*.part*' --pattern parts-sha256.txt --pattern filtered-fastq-sha256.txt
+          sha256sum -c parts-sha256.txt
+          cat qc_R1.fastq.gz.part* > qc_R1.fastq.gz
+          cat qc_R2.fastq.gz.part* > qc_R2.fastq.gz
+          sha256sum -c filtered-fastq-sha256.txt
+          gzip -t qc_R1.fastq.gz qc_R2.fastq.gz
+          rm qc_R*.part*
+      - name: Assemble and report contigs
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$MEGAHIT_IMAGE"
+          docker run --rm --memory 6g --cpus 2 --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint megahit "$MEGAHIT_IMAGE" --version 2>&1 | tee work/results/megahit-version.txt
+          docker run --rm --memory 6g --cpus 2 --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint megahit "$MEGAHIT_IMAGE" -1 /work/input/qc_R1.fastq.gz -2 /work/input/qc_R2.fastq.gz -o /work/assembly -t 2 -m 4000000000 2>&1 | tee work/results/megahit.log
+          test -s work/assembly/final.contigs.fa
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          lengths=[];n=0
+          with Path("work/assembly/final.contigs.fa").open() as f:
+              for line in f:
+                  if line.startswith(">"):
+                      if n:lengths.append(n)
+                      n=0
+                  else:n+=len(line.strip())
+          if n:lengths.append(n)
+          if not lengths:raise SystemExit("No contigs")
+          lengths.sort(reverse=True);total=sum(lengths);cum=0;n50=None
+          for size in lengths:
+              cum+=size
+              if cum*2>=total:n50=size;break
+          Path("work/results/assembly-summary.json").write_text(json.dumps({"sample":"SRR10156263","contigs":len(lengths),"total_bases":total,"n50":n50,"longest_contig":lengths[0],"note":"one sample assembly; no classification or novelty assessment"},indent=2)+"\n")
+          PY
+          sha256sum work/assembly/final.contigs.fa > work/results/contigs-sha256.txt
+      - name: Publish assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          gzip -c work/assembly/final.contigs.fa > work/results/final.contigs.fa.gz
+          test "$(stat -c %s work/results/final.contigs.fa.gz)" -lt 1900000000
+          gh release create pilot-wa075-megahit-v1 work/results/* --target "$GITHUB_SHA" --title "WA.075 MEGAHIT pilot assembly" --notes "Single sediment sample assembly. Contigs are not genomes or species discoveries; classification, quality, controls and novelty testing remain outstanding."
+      - name: Preserve diagnostics if needed
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wa075-assembly-diagnostics
+          path: work/results/
+          if-no-files-found: ignore
+          retention-days: 30
