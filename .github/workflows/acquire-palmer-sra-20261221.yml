@@ -1,0 +1,47 @@
+name: Acquire Palmer normalized SRA
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/acquire-palmer-sra-20261221.yml
+permissions:
+  contents: write
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: matrix
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv,json,os,re
+          with open('data/manifests/ace-palmer-ena-raw-inventory-20261221.tsv',newline='') as f:
+              rows=[r for r in csv.DictReader(f,delimiter='\t') if r['dataset']=='Palmer']
+          runs=[r['run_accession'] for r in rows]
+          assert len(runs)==48 and len(set(runs))==48, 'unexpected run count or duplicates'
+          for row in rows:
+              assert re.fullmatch(r'(ERR|SRR)[0-9]+',row['run_accession'])
+              urls=row['fastq_ftp'].split(';')
+              sizes=row['fastq_bytes'].split(';')
+              hashes=row['fastq_md5'].split(';')
+              assert len(urls)==len(sizes)==len(hashes)==2
+              assert all(int(x)>0 for x in sizes)
+              assert all(re.fullmatch(r'[0-9a-f]{32}',x) for x in hashes)
+          matrix={'include':[{'accession':run} for run in runs]}
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('matrix='+json.dumps(matrix,separators=(',',':'))+'\n')
+          print('Queued Palmer run count:',len(runs))
+          PY
+  acquire:
+    needs: inventory
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      dataset: Palmer
