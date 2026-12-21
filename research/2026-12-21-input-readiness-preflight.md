@@ -15,3 +15,5 @@ Execution: [run 50727137287](https://github.com/Johnny-Kao/antarctic-metagenome-
 
 
 Update: [run 50727137287](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/50727137287) completed successfully for all three inputs. Each job passed source manifest hash, part hash, reconstructed SRA SHA-256, vdb-validate, and prefix extraction/FASTQ structure checks as implemented. Evidence is in input-preflight-20261221-<run> releases. This is a prefix-only input preflight; biological analysis and independent paired-end equivalence are not established.
+
+Read-back: SRR33709164 and SRR10156263 each emitted _1 and _2 FASTQ with 10,000 records per file and zero sequence/quality length mismatches in the prefix. SRR10912856 emitted only _2 FASTQ with 10,000 records, despite paired-library metadata. Do not treat it alone as paired-end input; trace related SRR10912857 and verify spot/order and read identity before pairing, without assuming equivalence. Prefix headers alone do not prove complete pairing or biological independence.
