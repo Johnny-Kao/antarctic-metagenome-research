@@ -25,7 +25,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p work/results
-          test "$DATASET" = ACE -o "$DATASET" = Palmer
+          case "$DATASET" in ACE|Palmer|Other) ;; *) exit 1;; esac
           [[ "$RUN_ACCESSION" =~ ^(ERR|SRR)[0-9]+$ ]]
           tag="normalized-sra-$RUN_ACCESSION"
           if gh release view "$tag" >/dev/null 2>&1; then echo "Release already exists; inspect before retry"; exit 1; fi
