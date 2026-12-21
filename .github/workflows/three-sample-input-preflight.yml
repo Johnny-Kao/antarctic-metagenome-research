@@ -1,0 +1,93 @@
+name: Three-sample SRA input preflight
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/three-sample-input-preflight.yml'
+permissions:
+  contents: write
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - run: SRR33709164
+            parts_manifest_sha: 436f8411ddcd4424a3fbb7fac9bd7b1220d3463762427f3ca4350bd044fa8867
+            original_manifest_sha: 3dfa5886612bd21f6e53e88e7dfcf192721ab83be7e7a95f600d3e30a12f0776
+          - run: SRR10156263
+            parts_manifest_sha: 54f744b19e11af93498a43de190496e1ef250e5d4608973d21cb0969d3994c4c
+            original_manifest_sha: d5f0d94301dae9dbb9bfcc53daf04a9210f0c457fd97287e366bff0d2546d362
+          - run: SRR10912856
+            parts_manifest_sha: fe0064e11775093b89b3b5f0f988e5b209c2d64eee0c2f6255667be008c793b5
+            original_manifest_sha: 3f005661f669dc99b59ffac9aa974e5aa4ca53c4c0c0b2edb7d9311631e54623
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ matrix.run }}
+      PARTS_MANIFEST_SHA: ${{ matrix.parts_manifest_sha }}
+      ORIGINAL_MANIFEST_SHA: ${{ matrix.original_manifest_sha }}
+    steps:
+      - name: Install SRA toolkit and record environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit
+          mkdir -p work/input work/results work/reads
+          fastq-dump --version > work/results/fastq-dump-version.txt 2>&1
+          vdb-validate --version > work/results/vdb-validate-version.txt 2>&1
+          dpkg-query -W sra-toolkit > work/results/package-version.txt
+          uname -a > work/results/runner.txt
+          df -h . >> work/results/runner.txt
+          free -h >> work/results/runner.txt
+      - name: Download and verify archived input
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work/input
+          tag="normalized-sra-$RUN_ACCESSION"
+          gh release download "$tag" --pattern "$RUN_ACCESSION.sra.part*" --pattern parts-sha256.txt --pattern original-sha256.txt
+          printf '%s  %s\n' "$PARTS_MANIFEST_SHA" parts-sha256.txt | sha256sum -c
+          printf '%s  %s\n' "$ORIGINAL_MANIFEST_SHA" original-sha256.txt | sha256sum -c
+          sha256sum -c parts-sha256.txt
+          cat "$RUN_ACCESSION".sra.part* > "$RUN_ACCESSION.sra"
+          sha256sum -c original-sha256.txt
+          vdb-validate "$RUN_ACCESSION.sra" 2>&1 | tee ../results/vdb-validate.log
+      - name: Inspect first 10000 spots
+        shell: bash
+        run: |
+          set -euo pipefail
+          fastq-dump --split-files -X 10000 --outdir work/reads "work/input/$RUN_ACCESSION.sra" 2>&1 | tee work/results/fastq-dump.log
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          files=sorted(Path("work/reads").glob("*.fastq"))
+          if not files: raise SystemExit("No FASTQ generated")
+          result={"run":os.environ["RUN_ACCESSION"],"max_spots_requested":10000,"files":[],"scope":"prefix only; not full QC or novelty analysis"}
+          for p in files:
+              n=0;bad=0;first=""
+              with p.open() as f:
+                  while True:
+                      h=f.readline()
+                      if not h:break
+                      seq=f.readline().rstrip("\n");plus=f.readline();qual=f.readline().rstrip("\n")
+                      if not h.startswith("@") or not plus.startswith("+") or not qual: raise SystemExit("Invalid FASTQ record in "+p.name)
+                      if not first:first=h.rstrip("\n")
+                      n+=1
+                      if len(seq)!=len(qual):bad+=1
+              if n==0 or bad:raise SystemExit("Empty reads or sequence-quality length mismatch: "+p.name)
+              result["files"].append({"name":p.name,"records":n,"length_mismatches":bad,"first_header":first})
+          Path("work/results/summary.json").write_text(json.dumps(result,indent=2)+"\n")
+          print(json.dumps(result))
+          PY
+      - name: Publish input preflight evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="input-preflight-20261221-$RUN_ACCESSION"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Release exists; inspect before retry"; exit 1; fi
+          gh release create "$tag" work/results/* --target "$GITHUB_SHA" --title "Input preflight: $RUN_ACCESSION" --notes "Reassembled and validated archived SRA and inspected a 10000-spot prefix. This is not full FASTQ quality analysis, paired-end verification, genome reconstruction or species discovery."
