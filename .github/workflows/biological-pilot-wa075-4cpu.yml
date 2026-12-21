@@ -1,0 +1,76 @@
+name: Biological pilot WA075 4CPU assembly
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/biological-pilot-wa075-4cpu.yml'
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  MEGAHIT_IMAGE: quay.io/biocontainers/megahit@sha256:08798a4ea02e792fcf38286ba6bfa702c6ffe4d809981e3839bf17d306965972
+jobs:
+  assembly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Fetch filtered reads and verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/input work/results
+          df -h . | tee work/results/disk.txt
+          free -h | tee work/results/memory.txt
+          python3 -c 'import shutil; assert shutil.disk_usage(".").free >= 16_000_000_000, "Less than 16 GB free: blocked"'
+          gh release view pilot-wa075-megahit-4cpu-v1 >/dev/null 2>&1 && { echo "Output release already exists"; exit 1; }
+          cd work/input
+          gh release download pilot-wa075-fastp-v1 --pattern 'qc_R*.part*' --pattern parts-sha256.txt --pattern filtered-fastq-sha256.txt
+          sha256sum -c parts-sha256.txt
+          cat qc_R1.fastq.gz.part* > qc_R1.fastq.gz
+          cat qc_R2.fastq.gz.part* > qc_R2.fastq.gz
+          sha256sum -c filtered-fastq-sha256.txt
+          gzip -t qc_R1.fastq.gz qc_R2.fastq.gz
+          rm qc_R*.part*
+      - name: Assemble and report contigs
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$MEGAHIT_IMAGE"
+          docker run --rm --memory 10g --cpus 4 --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint megahit "$MEGAHIT_IMAGE" --version 2>&1 | tee work/results/megahit-version.txt
+          docker run --rm --memory 10g --cpus 4 --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/work:/work" --entrypoint megahit "$MEGAHIT_IMAGE" -1 /work/input/qc_R1.fastq.gz -2 /work/input/qc_R2.fastq.gz -o /work/assembly -t 4 -m 8000000000 2>&1 | tee work/results/megahit.log
+          test -s work/assembly/final.contigs.fa
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          lengths=[];n=0
+          with Path("work/assembly/final.contigs.fa").open() as f:
+              for line in f:
+                  if line.startswith(">"):
+                      if n:lengths.append(n)
+                      n=0
+                  else:n+=len(line.strip())
+          if n:lengths.append(n)
+          if not lengths:raise SystemExit("No contigs")
+          lengths.sort(reverse=True);total=sum(lengths);cum=0;n50=None
+          for size in lengths:
+              cum+=size
+              if cum*2>=total:n50=size;break
+          Path("work/results/assembly-summary.json").write_text(json.dumps({"sample":"SRR10156263","contigs":len(lengths),"total_bases":total,"n50":n50,"longest_contig":lengths[0],"note":"one sample assembly; no classification or novelty assessment"},indent=2)+"\n")
+          PY
+          sha256sum work/assembly/final.contigs.fa > work/results/contigs-sha256.txt
+      - name: Publish assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          gzip -c work/assembly/final.contigs.fa > work/results/final.contigs.fa.gz
+          test "$(stat -c %s work/results/final.contigs.fa.gz)" -lt 1900000000
+          gh release create pilot-wa075-megahit-4cpu-v1 work/results/* --target "$GITHUB_SHA" --title "WA.075 MEGAHIT pilot 4CPU assembly" --notes "Single sediment sample assembly, parallel resource comparison at four CPU and 8 GB MEGAHIT memory, see research plan. Contigs are not genomes or species discoveries; classification, quality, controls and novelty testing remain outstanding."
+      - name: Preserve diagnostics if needed
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wa075-assembly-4cpu-diagnostics
+          path: work/results/
+          if-no-files-found: ignore
+          retention-days: 30
