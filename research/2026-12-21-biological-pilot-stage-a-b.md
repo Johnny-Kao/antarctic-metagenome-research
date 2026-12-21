@@ -1,0 +1,18 @@
+# First biological pilot — 2026-12-21
+
+Status: preregistered before execution; Stage A/B NOT RUN until linked job outcomes verified. This begins the S1.5 plan, not the complete go/no-go experiment.
+
+Input: Song WA.075 sediment, SAMN12799100, SRR10156263, sequencing instrument metadata Illumina HiSeq 2500; 531 m is water depth above sediment, not sediment-core depth. It is convenience-selected: the independently archived normalized SRA is verified and 10,000-spot preflight emitted both reads. The full dataset paired layout still must be validated. NCBI normalized SRA does not prove identity to original submitter FASTQ. No geographic or biological replication is asserted.
+
+Stage A: verify SHA-256 of release checksum manifests, verify each archived SRA part and reconstructed source SHA-256, validate SRA; extract full paired reads with SRA Tools; fastp 0.23.4 default quality filters with paired-end adapter detection, no host depletion / taxonomic filtering. Record input/output counts, options, versions, image digests, hashes and reports; release compressed filtered FASTQ as ordered SHA256-verified chunks. Original raw reads are preserved in the prior SRA release. If extraction/pair consistency or tool controls fail, stop and record failure.
+
+Stage B: independently reassemble and verify Stage A FASTQ from GitHub; MEGAHIT 1.2.9 default k-mer settings, per-sample assembly, 2 threads and 75% memory. Save contigs, assembly log, statistics and SHA-256 as a GitHub release. If resource exhaustion, incomplete output or missing hash occurs, stop; never infer a biological negative from computational failure.
+
+Images fixed by registry manifest digest:
+- quay.io/biocontainers/sra-tools@sha256:d388f70b57293aaaab21275ebfc7e6bde9f51103561cda9a36cb410375c12179 (3.2.1)
+- quay.io/biocontainers/fastp@sha256:e497f7d3518f4ea10ec03d0e6f9f311d5f8a6486e94d6e0e2847b257f3a6aa6c (0.23.4)
+- quay.io/biocontainers/megahit@sha256:08798a4ea02e792fcf38286ba6bfa702c6ffe4d809981e3839bf17d306965972 (1.2.9)
+
+Each scientific result is subject to read mapping, binning, quality estimates, GTDB reference-based classification, novelty, contamination/chimerism, comparisons to author outputs, and independent sample testing, all NOT RUN. Assembly of one sediment sample alone cannot establish an unknown or new species, and is not a full multi-habitat S1.5 result. Record progress before continuing. The other pilot samples and all decision thresholds are not yet fully locked; their selection and evidence must be registered before their analysis.
+
+Compute on GitHub-hosted Ubuntu; record memory, CPU, disk, tool versions and logs. Use strict release collision guards. No local M5 compute.
