@@ -1,0 +1,24 @@
+name: Acquisition release permission preflight
+on:
+  push:
+    paths:
+      - .github/workflows/acquisition-release-preflight-20261223.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Create and remove an empty temporary draft release
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="acquisition-permission-probe-${GITHUB_RUN_ID}"
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Temporary acquisition permission check" --notes "Temporary empty draft for acquisition preflight."
+          gh release delete "$tag" --yes
+          echo "Temporary draft release created and removed successfully."
