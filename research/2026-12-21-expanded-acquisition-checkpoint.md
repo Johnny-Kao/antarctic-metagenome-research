@@ -27,3 +27,13 @@ Retain unresolved depth-reference conflicts for Ross ice-shelf data, a Weddell d
 ## Next checkpoint
 
 Confirm each inventory step, monitor jobs to completion, inspect failures and release assets, independently reconstruct/check selected downloads, and record a source-by-source completed/missing table. Research comparisons require a separate metadata-based sample selection.
+
+## Status update — 2026-12-22
+
+- ACE first attempt: 218 acquisition jobs failed. Palmer first attempt: 48 acquisition jobs failed. Representative files downloaded from NCBI, passed source MD5 and vdb-validate, but the subsequent GitHub release creation returned HTTP 403 "Resource not accessible by integration". The runner filesystem was ephemeral; these examples are not preserved as completed data. Logs report contents:write, so do not assume the precise cause of the 403 without more evidence.
+- Second attempts were still progressing through failures and were requested cancelled to avoid redundant transfer while the release problem remains unresolved. Check cancellation status on GitHub.
+- Other collection: 49/50 acquisition jobs succeeded, with normalized-SRA releases published and the workflow's upload digest checks passed. ERR4234200 failed the disk-space guard: source size 43,824,249,141 bytes, free 91,123,404,800, requirement 92,648,498,282. No independent restoration is asserted.
+- Example Palmer SRR22098114 failed disk guard before download, source size 69,071,603,019 bytes. Disk constraints are separate from the GitHub 403.
+- Direct source accessibility was tested via HTTP HEAD on 2026-12-22: ENA ERR14025305_1 FASTQ and SRR22098084_1 FASTQ returned 200 and Accept-Ranges: bytes; the NCBI ERR14025305 SRA URL did likewise. HEAD is not a full-download integrity test.
+- Source inventory: `data/manifests/ace-palmer-ena-raw-inventory-20261221.tsv`. ENA links can be read as HTTPS by replacing the ftp.sra.ebi.ac.uk prefix with https://ftp.sra.ebi.ac.uk. Do not assume availability of every link from these two checks.
+- Next: diagnose GitHub 403 before launching another full batch; assess a storage backend appropriate for multi-terabyte datasets, and use a method that handles large files without requiring two full copies on the runner. Preserve the original checksum contract.
