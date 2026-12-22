@@ -1,0 +1,23 @@
+name: ACE and Palmer acquisition recovery pilots
+on:
+  push:
+    paths:
+      - .github/workflows/acquisition-recovery-pilot-20261223.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  acquire:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - accession: ERR14025305
+            dataset: ACE
+          - accession: SRR22098078
+            dataset: Palmer
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      dataset: ${{ matrix.dataset }}
