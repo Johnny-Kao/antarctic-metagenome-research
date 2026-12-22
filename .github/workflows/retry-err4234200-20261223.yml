@@ -1,0 +1,14 @@
+name: Retry ERR4234200 with bounded disk
+on:
+  push:
+    paths:
+      - .github/workflows/retry-err4234200-20261223.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  acquire:
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ERR4234200
+      dataset: Other
