@@ -60,7 +60,7 @@ jobs:
           expected="https://sra-pub-run-odp.s3.amazonaws.com/sra/"+run+"/"+run
           if url!=expected or size<=0 or not re.fullmatch(r"[0-9a-f]{32}",md5):raise SystemExit("Unexpected source object metadata")
           free=shutil.disk_usage(".").free
-          if free < size*2+5_000_000_000:raise SystemExit(f"BLOCKED insufficient disk: source {size}, free {free}, require {size*2+5_000_000_000}")
+          if free < size+8_000_000_000:raise SystemExit(f"BLOCKED insufficient disk: source {size}, free {free}, require {size+8_000_000_000}")
           data={"run":run,"dataset":os.environ["DATASET"],"ncbi_esearch_id":ids[0],"source_type":"NCBI SRA Normalized","source_url":url,"source_size":size,"source_md5":md5,"metadata_api":root+"efetch.fcgi?db=sra&id="+ids[0],"note":"Not author submitted FASTQ; no claim of inter-study independence"}
           Path("work/results/source-metadata.json").write_text(json.dumps(data,indent=2)+"\n")
           with open(os.environ["GITHUB_ENV"],"a") as f:
@@ -84,10 +84,11 @@ jobs:
           cd work
           tag="normalized-sra-$RUN_ACCESSION"
           if gh release view "$tag" >/dev/null 2>&1; then echo "Release appeared; inspect before retry"; exit 1; fi
-          split -b 1900000000 -d -a 3 "$RUN_ACCESSION.sra" "$RUN_ACCESSION.sra.part"
-          sha256sum "$RUN_ACCESSION".sra.part* > results/parts-sha256.txt
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "NCBI normalized SRA: $RUN_ACCESSION" --notes "NCBI SRA Normalized, not author-submitted FASTQ. Verify parts-sha256.txt, reassemble in numeric order and check original-sha256.txt. See source-metadata.json and vdb-validate.log; archive source and original study retain attribution."
-          gh release upload "$tag" "$RUN_ACCESSION".sra.part* results/*
+          export tag
+          : > results/parts-sha256.txt
+          split -b 1900000000 -d -a 3 --filter='set -eu; cat > "$FILE"; sha256sum "$FILE" >> results/parts-sha256.txt; gh release upload "$tag" "$FILE"; rm "$FILE"' "$RUN_ACCESSION.sra" "$RUN_ACCESSION.sra.part"
+          gh release upload "$tag" results/*
           gh release view "$tag" --json assets > results/release-assets.json
           python3 - <<'PY'
           import json
