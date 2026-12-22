@@ -37,3 +37,11 @@ Confirm each inventory step, monitor jobs to completion, inspect failures and re
 - Direct source accessibility was tested via HTTP HEAD on 2026-12-22: ENA ERR14025305_1 FASTQ and SRR22098084_1 FASTQ returned 200 and Accept-Ranges: bytes; the NCBI ERR14025305 SRA URL did likewise. HEAD is not a full-download integrity test.
 - Source inventory: `data/manifests/ace-palmer-ena-raw-inventory-20261221.tsv`. ENA links can be read as HTTPS by replacing the ftp.sra.ebi.ac.uk prefix with https://ftp.sra.ebi.ac.uk. Do not assume availability of every link from these two checks.
 - Next: diagnose GitHub 403 before launching another full batch; assess a storage backend appropriate for multi-terabyte datasets, and use a method that handles large files without requiring two full copies on the runner. Preserve the original checksum contract.
+
+## Recovery — 2026-12-23
+
+- Empty draft-release create/delete preflight passed: https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51182644938 . This establishes current basic release permissions only; it does not explain the earlier 403 or guarantee large uploads.
+- Reusable acquisition now checks for source size plus 8 GB free, and writes/uploads one 1.9 GB part at a time rather than keeping two full copies. Source MD5, vdb-validate and release-asset SHA-256 checks remain required. A failed upload may leave a draft release requiring inspection before retry.
+- ERR4234200 recovery: https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51182787017 .
+- ACE ERR14025305 and Palmer SRR22098078 recovery pilots: https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51182820965 .
+- At this checkpoint these three acquisitions are running; no success is asserted until upload and checks complete. If both ACE/Palmer pilots succeed, workflow `resume-after-recovery-pilot-20261223.yml` automatically schedules the remaining 217 ACE and 47 Palmer runs with at most two concurrent jobs per dataset and fail-fast enabled. Check that the workflow-run trigger actually fires; a configured trigger is not proof of completed download.
