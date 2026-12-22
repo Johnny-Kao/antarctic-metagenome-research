@@ -1,0 +1,54 @@
+name: Resume ACE and Palmer after successful recovery pilot
+on:
+  workflow_run:
+    workflows: ["ACE and Palmer acquisition recovery pilots"]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  inventory:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '2592ee31e8b7355ebe1d9cd9f8e3b6051dea4eb1' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      ace: ${{ steps.matrix.outputs.ace }}
+      palmer: ${{ steps.matrix.outputs.palmer }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: matrix
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv,json,os,re
+          with open('data/manifests/ace-palmer-ena-raw-inventory-20261221.tsv',newline='') as f:
+              rows=list(csv.DictReader(f,delimiter='\t'))
+          out={}
+          for name,count,excluded in [('ACE',218,'ERR14025305'),('Palmer',48,'SRR22098078')]:
+              runs=[x['run_accession'] for x in rows if x['dataset']==name]
+              assert len(runs)==count and len(set(runs))==count and excluded in runs
+              assert all(re.fullmatch(r'(ERR|SRR)[0-9]+',x) for x in runs)
+              runs.remove(excluded)
+              out[name.lower()]={'include':[{'accession':x} for x in runs]}
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              for k,v in out.items(): f.write(k+'='+json.dumps(v,separators=(',',':'))+'\n')
+          print('Ready:',len(out['ace']['include']),'ACE and',len(out['palmer']['include']),'Palmer')
+          PY
+  ace:
+    needs: inventory
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.ace) }}
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      dataset: ACE
+  palmer:
+    needs: inventory
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.palmer) }}
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      dataset: Palmer
