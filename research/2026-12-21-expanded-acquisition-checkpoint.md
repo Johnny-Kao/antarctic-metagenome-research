@@ -45,3 +45,10 @@ Confirm each inventory step, monitor jobs to completion, inspect failures and re
 - ERR4234200 recovery: https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51182787017 .
 - ACE ERR14025305 and Palmer SRR22098078 recovery pilots: https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51182820965 .
 - At this checkpoint these three acquisitions are running; no success is asserted until upload and checks complete. If both ACE/Palmer pilots succeed, workflow `resume-after-recovery-pilot-20261223.yml` automatically schedules the remaining 217 ACE and 47 Palmer runs with at most two concurrent jobs per dataset and fail-fast enabled. Check that the workflow-run trigger actually fires; a configured trigger is not proof of completed download.
+
+## Retry checkpoint — 2026-12-24 JST
+
+- ERR4234200 and both ACE/Palmer recovery pilots completed successfully; the two pilot releases were published after workflow validation. Automatic ACE/Palmer acquisition resumed in run https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51186166813 .
+- At inspection ACE had 105 additional successful jobs plus its pilot; Palmer had 27 additional successful jobs plus its pilot. ACE was still running. Palmer stopped after SRR22098112 failed with NCBI run metadata mismatch; a later direct NCBI query returned the matching run. The response guard remains in place and now retries semantic mismatch.
+- Retry remaining 19 missing Palmer runs: https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51363855633 . Inventory confirmed 28 published, 19 missing, and one draft. No successful completion of the retry batch is asserted yet.
+- SRR22098106 had nine parts in a draft release after its job was cancelled. Resume job https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51364088258 redownloads and validates the source, checks existing part hashes before reuse, then uploads any missing parts; publication remains conditional on all checks passing. This is in progress, not yet verified complete.
