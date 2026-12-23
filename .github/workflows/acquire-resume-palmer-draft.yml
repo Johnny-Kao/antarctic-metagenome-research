@@ -1,0 +1,122 @@
+name: Resume verified Palmer draft SRA acquisition
+on:
+  workflow_call:
+    inputs:
+      accession:
+        required: true
+        type: string
+      dataset:
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  acquire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ inputs.accession }}
+      DATASET: ${{ inputs.dataset }}
+    steps:
+      - name: Install validator and resolve official source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/results
+          case "$DATASET" in ACE|Palmer|Other) ;; *) exit 1;; esac
+          [[ "$RUN_ACCESSION" =~ ^(ERR|SRR)[0-9]+$ ]]
+          tag="normalized-sra-$RUN_ACCESSION"
+          test "$RUN_ACCESSION" = SRR22098106
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+          df -h . | tee work/results/disk.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit
+          vdb-validate --version > work/results/vdb-version.txt 2>&1
+          python3 - <<'PY'
+          import json,os,re,shutil,time,urllib.parse,urllib.request,xml.etree.ElementTree as ET
+          from pathlib import Path
+          run=os.environ["RUN_ACCESSION"]
+          root="https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
+          def fetch(url):
+              for attempt in range(6):
+                  try:
+                      req=urllib.request.Request(url,headers={"User-Agent":"Antarctic-metagenome-research/1.0"})
+                      with urllib.request.urlopen(req,timeout=60) as f:return f.read()
+                  except Exception:
+                      if attempt==5:raise
+                      time.sleep(2**attempt)
+          query=urllib.parse.urlencode({"db":"sra","term":run,"retmax":"5"})
+          es=ET.fromstring(fetch(root+"esearch.fcgi?"+query))
+          ids=[x.text for x in es.findall("./IdList/Id")]
+          if len(ids)!=1:raise SystemExit("Expected one exact run search ID, got "+str(ids))
+          for attempt in range(5):
+              meta=ET.fromstring(fetch(root+"efetch.fcgi?"+urllib.parse.urlencode({"db":"sra","id":ids[0]})))
+              runs=[x for x in meta.findall(".//RUN") if x.get("accession")==run]
+              if len(runs)==1:break
+              print("Run mismatch in NCBI response; retry",attempt+1,flush=True)
+              time.sleep(2**attempt)
+          else:raise SystemExit("Run mismatch in NCBI response after retries")
+          files=[x for x in runs[0].findall(".//SRAFile") if x.get("semantic_name")=="SRA Normalized"]
+          if len(files)!=1:raise SystemExit("NCBI normalized SRA missing or ambiguous")
+          x=files[0].attrib
+          url=x.get("url","");size=int(x.get("size","0"));md5=x.get("md5","")
+          expected="https://sra-pub-run-odp.s3.amazonaws.com/sra/"+run+"/"+run
+          if url!=expected or size<=0 or not re.fullmatch(r"[0-9a-f]{32}",md5):raise SystemExit("Unexpected source object metadata")
+          free=shutil.disk_usage(".").free
+          if free < size+8_000_000_000:raise SystemExit(f"BLOCKED insufficient disk: source {size}, free {free}, require {size+8_000_000_000}")
+          data={"run":run,"dataset":os.environ["DATASET"],"ncbi_esearch_id":ids[0],"source_type":"NCBI SRA Normalized","source_url":url,"source_size":size,"source_md5":md5,"metadata_api":root+"efetch.fcgi?db=sra&id="+ids[0],"note":"Not author submitted FASTQ; no claim of inter-study independence"}
+          Path("work/results/source-metadata.json").write_text(json.dumps(data,indent=2)+"\n")
+          with open(os.environ["GITHUB_ENV"],"a") as f:
+              f.write("SOURCE_URL="+url+"\nSOURCE_SIZE="+str(size)+"\nSOURCE_MD5="+md5+"\n")
+          print("Verified source metadata and disk space:",run,"bytes",size,"available",free)
+          PY
+      - name: Download and validate source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          curl -fL --retry 8 --retry-all-errors --retry-delay 5 --connect-timeout 30 --continue-at - -o "$RUN_ACCESSION.sra" "$SOURCE_URL"
+          test "$(stat -c %s "$RUN_ACCESSION.sra")" = "$SOURCE_SIZE"
+          printf '%s  %s\n' "$SOURCE_MD5" "$RUN_ACCESSION.sra" | tee results/source-md5.txt | md5sum -c
+          sha256sum "$RUN_ACCESSION.sra" > results/original-sha256.txt
+          vdb-validate "$RUN_ACCESSION.sra" 2>&1 | tee results/vdb-validate.log
+      - name: Preserve and validate uploaded parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd work
+          tag="normalized-sra-$RUN_ACCESSION"
+          test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+          gh release view "$tag" --json assets > results/existing-release.json
+          python3 - <<'PY'
+          import json,os,re
+          assets=json.load(open("results/existing-release.json"))["assets"]
+          run=os.environ["RUN_ACCESSION"]
+          for a in assets:
+              if not re.fullmatch(re.escape(run)+r"\.sra\.part[0-9]{3}",a["name"]):raise SystemExit("Unexpected existing asset: "+a["name"])
+              if not re.fullmatch(r"sha256:[0-9a-f]{64}",a.get("digest") or ""):raise SystemExit("Missing existing asset digest")
+          PY
+          export tag
+          : > results/parts-sha256.txt
+          split -b 1900000000 -d -a 3 --filter='set -eu; cat > "$FILE"; actual=$(sha256sum "$FILE" | cut -d " " -f 1); printf "%s  %s\\n" "$actual" "$FILE" >> results/parts-sha256.txt; existing=$(jq -r --arg n "$FILE" ".assets[] | select(.name == \\$n) | .digest" results/existing-release.json); if [ -n "$existing" ]; then [ "$existing" = "sha256:$actual" ] || { echo "Existing part mismatch: $FILE"; exit 1; }; echo "Verified existing $FILE"; else gh release upload "$tag" "$FILE"; fi; rm "$FILE"' "$RUN_ACCESSION.sra" "$RUN_ACCESSION.sra.part"
+          gh release upload "$tag" results/*
+          gh release view "$tag" --json assets > results/release-assets.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          actual={x["name"]:x.get("digest") for x in json.loads(Path("results/release-assets.json").read_text())["assets"]}
+          for line in Path("results/parts-sha256.txt").read_text().splitlines():
+              digest,name=line.split(maxsplit=1)
+              if actual.get(name.strip())!="sha256:"+digest:raise SystemExit("Uploaded part digest mismatch "+name)
+          PY
+          gh release edit "$tag" --draft=false
+      - name: Retain diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sra-diagnostics-${{ inputs.accession }}
+          path: work/results/
+          if-no-files-found: ignore
+          retention-days: 30
