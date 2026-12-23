@@ -1,0 +1,14 @@
+name: Resume Palmer SRR22098106 draft
+on:
+  push:
+    paths:
+      - .github/workflows/resume-srr22098106-20261224.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  resume:
+    uses: ./.github/workflows/acquire-resume-palmer-draft.yml
+    with:
+      accession: SRR22098106
+      dataset: Palmer
