@@ -1,0 +1,50 @@
+name: Retry missing Palmer acquisitions
+on:
+  push:
+    paths:
+      - .github/workflows/retry-missing-palmer-20261224.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: select
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > releases.json
+          python3 - <<'PY'
+          import csv,json,os,re
+          with open('data/manifests/ace-palmer-ena-raw-inventory-20261221.tsv',newline='') as f:
+              runs=[r['run_accession'] for r in csv.DictReader(f,delimiter='\t') if r['dataset']=='Palmer']
+          assert len(runs)==48 and len(set(runs))==48
+          assert all(re.fullmatch(r'SRR[0-9]+',x) for x in runs)
+          releases=[r for page in json.load(open('releases.json')) for r in page]
+          tags={r['tag_name']:r['draft'] for r in releases}
+          todo=[x for x in runs if 'normalized-sra-'+x not in tags]
+          blocked=[x for x in runs if tags.get('normalized-sra-'+x) is True]
+          print('Published:',48-len(todo)-len(blocked),'missing:',len(todo),'drafts requiring inspection:',blocked)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('count='+str(len(todo))+'\n')
+              f.write('matrix='+json.dumps({'include':[{'accession':x} for x in todo]},separators=(',',':'))+'\n')
+          PY
+  acquire:
+    needs: inventory
+    if: ${{ needs.inventory.outputs.count != '0' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      dataset: Palmer
