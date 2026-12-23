@@ -100,7 +100,7 @@ jobs:
           PY
           export tag
           : > results/parts-sha256.txt
-          split -b 1900000000 -d -a 3 --filter='set -eu; cat > "$FILE"; actual=$(sha256sum "$FILE" | cut -d " " -f 1); printf "%s  %s\\n" "$actual" "$FILE" >> results/parts-sha256.txt; existing=$(jq -r --arg n "$FILE" ".assets[] | select(.name == \\$n) | .digest" results/existing-release.json); if [ -n "$existing" ]; then [ "$existing" = "sha256:$actual" ] || { echo "Existing part mismatch: $FILE"; exit 1; }; echo "Verified existing $FILE"; else gh release upload "$tag" "$FILE"; fi; rm "$FILE"' "$RUN_ACCESSION.sra" "$RUN_ACCESSION.sra.part"
+          split -b 1900000000 -d -a 3 --filter='set -eu; cat > "$FILE"; actual=$(sha256sum "$FILE" | cut -d " " -f 1); printf "%s  %s\n" "$actual" "$FILE" >> results/parts-sha256.txt; existing=$(jq -r --arg n "$FILE" ".assets[] | select(.name == \$n) | .digest" results/existing-release.json); if [ -n "$existing" ]; then [ "$existing" = "sha256:$actual" ] || { echo "Existing part mismatch: $FILE"; exit 1; }; echo "Verified existing $FILE"; else gh release upload "$tag" "$FILE"; fi; rm "$FILE"' "$RUN_ACCESSION.sra" "$RUN_ACCESSION.sra.part"
           gh release upload "$tag" results/*
           gh release view "$tag" --json assets > results/release-assets.json
           python3 - <<'PY'
