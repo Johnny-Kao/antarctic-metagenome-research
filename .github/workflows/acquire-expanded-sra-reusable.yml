@@ -50,9 +50,13 @@ jobs:
           es=ET.fromstring(fetch(root+"esearch.fcgi?"+query))
           ids=[x.text for x in es.findall("./IdList/Id")]
           if len(ids)!=1:raise SystemExit("Expected one exact run search ID, got "+str(ids))
-          meta=ET.fromstring(fetch(root+"efetch.fcgi?"+urllib.parse.urlencode({"db":"sra","id":ids[0]})))
-          runs=[x for x in meta.findall(".//RUN") if x.get("accession")==run]
-          if len(runs)!=1:raise SystemExit("Run mismatch in NCBI response")
+          for attempt in range(5):
+              meta=ET.fromstring(fetch(root+"efetch.fcgi?"+urllib.parse.urlencode({"db":"sra","id":ids[0]})))
+              runs=[x for x in meta.findall(".//RUN") if x.get("accession")==run]
+              if len(runs)==1:break
+              print("Run mismatch in NCBI response; retry",attempt+1,flush=True)
+              time.sleep(2**attempt)
+          else:raise SystemExit("Run mismatch in NCBI response after retries")
           files=[x for x in runs[0].findall(".//SRAFile") if x.get("semantic_name")=="SRA Normalized"]
           if len(files)!=1:raise SystemExit("NCBI normalized SRA missing or ambiguous")
           x=files[0].attrib
