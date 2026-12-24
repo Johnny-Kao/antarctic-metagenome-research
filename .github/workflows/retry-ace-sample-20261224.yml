@@ -1,0 +1,14 @@
+name: Retry ACE release permission regression
+on:
+  push:
+    paths:
+      - .github/workflows/retry-ace-sample-20261224.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  acquire:
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ERR14025394
+      dataset: ACE
