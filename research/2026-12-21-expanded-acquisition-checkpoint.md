@@ -52,3 +52,10 @@ Confirm each inventory step, monitor jobs to completion, inspect failures and re
 - At inspection ACE had 105 additional successful jobs plus its pilot; Palmer had 27 additional successful jobs plus its pilot. ACE was still running. Palmer stopped after SRR22098112 failed with NCBI run metadata mismatch; a later direct NCBI query returned the matching run. The response guard remains in place and now retries semantic mismatch.
 - Retry remaining 19 missing Palmer runs: https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51363855633 . Inventory confirmed 28 published, 19 missing, and one draft. No successful completion of the retry batch is asserted yet.
 - SRR22098106 had nine parts in a draft release after its job was cancelled. Resume job https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51364088258 redownloads and validates the source, checks existing part hashes before reuse, then uploads any missing parts; publication remains conditional on all checks passing. This is in progress, not yet verified complete.
+
+## Progress checkpoint — 2026-12-24 JST
+
+- Palmer: 48 matching published normalized-SRA releases observed, and both the 19-run retry and SRR22098106 draft-resumption workflows completed successfully. Independent restore of every release is not claimed.
+- ACE: 108 matching published normalized-SRA releases observed out of 218 planned at the time of inspection. Automatic run 51186166813 stopped following HTTP 403 when creating the ERR14025394 release; an additional ACE job was cancelled. GitHub did not provide a precise root cause.
+- Targeted retry of ERR14025394: https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/51593887087 . It was in progress when recorded, not yet a success.
+- On successful completion of that specific retry, `resume-missing-ace-20261224.yml` is set to identify missing releases from the 218-run manifest, skip existing published releases and drafts, and run with at most two jobs and fail-fast enabled. Verify the workflow-run trigger and its actual results; this configuration does not imply completion.
