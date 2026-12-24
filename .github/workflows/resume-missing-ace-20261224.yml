@@ -1,0 +1,50 @@
+name: Resume missing ACE after targeted retry
+on:
+  workflow_run:
+    workflows: ["Retry ACE release permission regression"]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  inventory:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == 'b9954c99209a1943d8e7a4016c406a1866367844' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      count: ${{ steps.select.outputs.count }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: select
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > releases.json
+          python3 - <<'PY'
+          import csv,json,os,re
+          with open('data/manifests/ace-palmer-ena-raw-inventory-20261221.tsv',newline='') as f:
+              runs=[r['run_accession'] for r in csv.DictReader(f,delimiter='\t') if r['dataset']=='ACE']
+          assert len(runs)==218 and len(set(runs))==218
+          assert all(re.fullmatch(r'ERR[0-9]+',x) for x in runs)
+          releases=[r for page in json.load(open('releases.json')) for r in page]
+          tags={r['tag_name']:r['draft'] for r in releases}
+          todo=[x for x in runs if 'normalized-sra-'+x not in tags]
+          drafts=[x for x in runs if tags.get('normalized-sra-'+x) is True]
+          print('Published:',len(runs)-len(todo)-len(drafts),'missing:',len(todo),'drafts requiring inspection:',drafts)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('count='+str(len(todo))+'\n')
+              f.write('matrix='+json.dumps({'include':[{'accession':x} for x in todo]},separators=(',',':'))+'\n')
+          PY
+  acquire:
+    needs: inventory
+    if: ${{ needs.inventory.outputs.count != '0' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+    uses: ./.github/workflows/acquire-expanded-sra-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      dataset: ACE
