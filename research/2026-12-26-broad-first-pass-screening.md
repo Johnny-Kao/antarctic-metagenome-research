@@ -32,3 +32,7 @@ Each input is restored and validated, both mate files are incorporated if presen
 - The same gate also triggers `broad-screen-tara-20261226.yml` for three acquired Tara runs from six author-submitted cleaned FASTQ files, separately preserving source identity and MD5. This is a different input type and not equivalent to instrument raw data.
 - Preliminary sample/BioSample mapping improved from 16 unknown to zero in the v2 census using existing ENA crosswalks; shared BioSample IDs and uncertain sample independence remain unresolved.
 - Full screening output is lossy sketch-only. A future comprehensive-reference search, control / rare signal sensitivity assessment, metadata deduplication, candidate validation and coverage audit are still required. Indexing completion would not itself mean novelty assessment or species discovery.
+
+## First pilot result
+- ERR5545376 full-read pilot PASS: input release parts were independently downloaded, reassembled and checked with SHA-256 and vdb-validate; both split FASTQ files contained 19,751,212 records each (39,502,424 total). Both raw-read abundance sketches were nonempty: k21 retained 2,039,906 hashes; k31 retained 2,040,031 hashes. These are sampled k-mer hash counts, not numbers of genes, taxa or new organisms. https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/broad-sketch-pilot-ERR5545376-v1
+- Palmer SRR22098112 remains in progress as of this checkpoint. The automatic streaming-equivalence, Song comparison and broad indexing gates are not yet verified as triggered or complete.
