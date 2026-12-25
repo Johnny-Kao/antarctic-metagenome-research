@@ -1,0 +1,72 @@
+[K
+== This is sourmash version 4.9.4. ==
+[K== Please cite Irber et. al (2024), doi:10.21105/joss.06830. ==
+
+[Kselecting specified query k=31
+[Kloaded query: SRR22098112... (k=31, DNA)
+[Kloading from 'results/song-186-reference.zip'...[K--
+[Kloaded 372 total signatures from 1 locations.
+[Kafter selecting signatures compatible with search, 186 remain.
+[KStarting prefetch sweep across databases.
+[KPrefetch found 55 signatures with overlap >= 50.0 kbp.
+[KDoing gather to generate minimum metagenome cover.
+
+
+overlap     p_query p_match avg_abund
+---------   ------- ------- ---------
+3.6 Mbp        0.4%   97.2%       7.5    ...nomes_50_10/SRR10912860_bin_37.fasta
+3.2 Mbp        0.3%   91.0%       7.3    ...nomes_50_10/SRR10912860_bin_43.fasta
+2.9 Mbp        0.2%   86.0%       4.1    ...nomes_50_10/SRR10912869_bin_18.fasta
+2.7 Mbp        0.2%   91.5%       5.9    ...nomes_50_10/SRR10912860_bin_16.fasta
+2.6 Mbp        0.1%   67.3%       2.2    ...nomes_50_10/SRR10912867_bin_38.fasta
+2.5 Mbp        0.2%   96.5%       6.0    ...nomes_50_10/SRR10912858_bin_29.fasta
+2.5 Mbp        1.1%   95.0%      29.8    ...enomes_50_10/SRR10912858_bin_4.fasta
+2.4 Mbp        0.7%   99.1%      21.6    ...enomes_50_10/SRR10912874_bin_7.fasta
+2.4 Mbp        0.1%   85.8%       3.9    ...nomes_50_10/SRR10912860_bin_10.fasta
+2.4 Mbp        0.5%   96.1%      15.0    ...nomes_50_10/SRR10912860_bin_19.fasta
+2.4 Mbp        0.2%   90.6%       5.0    ...nomes_50_10/SRR10912874_bin_39.fasta
+2.2 Mbp        0.2%   94.3%       6.1    ...nomes_50_10/SRR10912860_bin_45.fasta
+2.2 Mbp        1.0%   96.1%      35.0    ...nomes_50_10/SRR10912858_bin_41.fasta
+3.2 Mbp        0.1%   56.2%       4.7    ...enomes_50_10/SRR10912858_bin_5.fasta
+2.0 Mbp        0.1%   60.1%       2.1    ...nomes_50_10/SRR10912867_bin_48.fasta
+1.9 Mbp        0.1%   62.3%       2.1    ...nomes_50_10/SRR10912860_bin_25.fasta
+1.9 Mbp        0.1%   85.1%       3.5    ...nomes_50_10/SRR10912858_bin_14.fasta
+1.9 Mbp        0.8%   83.9%      28.8    ...nomes_50_10/SRR10912856_bin_53.fasta
+1.9 Mbp        0.1%   67.7%       2.2    ...nomes_50_10/SRR10912867_bin_43.fasta
+1.7 Mbp        0.5%   89.2%      21.9    ...nomes_50_10/SRR10912867_bin_50.fasta
+1.6 Mbp        0.0%   61.4%       2.1    ...nomes_50_10/SRR10912860_bin_18.fasta
+1.4 Mbp        0.0%   52.8%       1.9    ...nomes_50_10/SRR10912867_bin_33.fasta
+1.4 Mbp        1.2%   99.8%      63.0    ...nomes_50_10/SRR10912869_bin_31.fasta
+1.3 Mbp        0.3%   92.3%      15.0    ...nomes_50_10/SRR10912876_bin_34.fasta
+1.2 Mbp        0.1%   62.2%       8.1    ...nomes_50_10/SRR10912856_bin_49.fasta
+0.9 Mbp        0.0%   57.7%       2.2    ...nomes_50_10/SRR10912874_bin_33.fasta
+2.4 Mbp        0.3%   35.1%      23.0    ...nomes_50_10/SRR10912867_bin_45.fasta
+0.9 Mbp        0.1%   93.3%       6.7    ...nomes_50_10/SRR10912858_bin_16.fasta
+0.8 Mbp        0.0%   75.3%       2.4    ...nomes_50_10/SRR10912869_bin_32.fasta
+0.9 Mbp        0.0%   34.1%       1.9    ...nomes_50_10/SRR10912865_bin_38.fasta
+0.7 Mbp        0.0%   32.1%       1.9    ...nomes_50_10/SRR10912876_bin_20.fasta
+0.6 Mbp        0.0%   35.1%       2.0    ...nomes_50_10/SRR10912860_bin_12.fasta
+0.6 Mbp        0.0%   72.3%       2.6    ...nomes_50_10/SRR10912860_bin_32.fasta
+2.4 Mbp        0.1%   20.8%      17.2    ...nomes_50_10/SRR10912876_bin_35.fasta
+1.9 Mbp        0.1%   18.9%      18.4    ...nomes_50_10/SRR10912865_bin_42.fasta
+427.0 kbp      0.0%   46.7%       2.1    ...enomes_50_10/SRR10912869_bin_6.fasta
+0.8 Mbp        0.0%   10.2%       6.3    ...enomes_50_10/SRR10912865_bin_4.fasta
+1.3 Mbp        0.0%   13.2%       2.8    ...enomes_50_10/SRR10912876_bin_5.fasta
+2.1 Mbp        0.0%   13.8%       4.5    ...nomes_50_10/SRR10912858_bin_57.fasta
+294.0 kbp      0.0%   10.1%       1.5    ...d_genomes_50_10/sample2_bin_22.fasta
+217.0 kbp      0.0%    5.1%       1.3    ...nomes_50_10/SRR10912874_bin_36.fasta
+183.0 kbp      0.0%   12.8%       1.8    ...nomes_50_10/SRR10912856_bin_45.fasta
+175.0 kbp      0.0%   16.5%       3.0    ...nomes_50_10/SRR10912856_bin_26.fasta
+2.0 Mbp        0.0%    7.2%       3.6    ...nomes_50_10/SRR10912876_bin_19.fasta
+251.0 kbp      0.0%    4.6%       1.4    ...d_genomes_50_10/sample1_bin_29.fasta
+1.4 Mbp        0.0%    5.1%       1.8    ...nomes_50_10/SRR10912858_bin_47.fasta
+1.7 Mbp        0.0%    6.2%       3.0    ...nomes_50_10/SRR10912865_bin_21.fasta
+107.0 kbp      0.0%    2.6%       1.4    ...d_genomes_50_10/sample1_bin_50.fasta
+74.0 kbp       0.0%    2.4%      20.8    ...nomes_50_10/SRR10912856_bin_36.fasta
+50.0 kbp       0.0%    1.7%       1.4    ...d_genomes_50_10/sample3_bin_30.fasta
+[Kfound less than 50.0 kbp in common. => exiting
+
+found 50 matches total;
+the recovered matches hit 9.3% of the abundance-weighted query.
+the recovered matches hit 1.5% of the query k-mers (unweighted).
+
