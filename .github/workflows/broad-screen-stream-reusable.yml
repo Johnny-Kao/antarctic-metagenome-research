@@ -1,0 +1,113 @@
+name: Sketch one verified SRA run by streaming
+on:
+  workflow_call:
+    inputs:
+      accession:
+        type: string
+        required: true
+      sources:
+        type: string
+        required: true
+      sample_accessions:
+        type: string
+        required: true
+permissions:
+  contents: write
+jobs:
+  sketch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ inputs.accession }}
+      SOURCES: ${{ inputs.sources }}
+      SAMPLE_ACCESSIONS: ${{ inputs.sample_accessions }}
+    steps:
+      - name: Prepare validated source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ACCESSION" =~ ^(ERR|SRR)[0-9]+$ ]]
+          mkdir -p input results temp
+          tag="normalized-sra-$RUN_ACCESSION"
+          outtag="broad-sketch-$RUN_ACCESSION-v1"
+          if gh release view "$outtag" >/dev/null 2>&1; then echo "Existing output; inspect before retry"; exit 1; fi
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit python3-venv
+          python3 -m venv "$RUNNER_TEMP/sketch-venv"
+          "$RUNNER_TEMP/sketch-venv/bin/pip" install 'sourmash==4.9.4'
+          echo "$RUNNER_TEMP/sketch-venv/bin" >> "$GITHUB_PATH"
+          vdb-validate --version > results/sra-toolkit-version.txt 2>&1
+          "$RUNNER_TEMP/sketch-venv/bin/sourmash" --version > results/sourmash-version.txt 2>&1
+          gh release view "$tag" --json isDraft,assets > input/release-assets.json
+          gh release download "$tag" --pattern parts-sha256.txt --pattern original-sha256.txt --dir input
+          python3 - <<'PY'
+          import json,os,re,shutil
+          from pathlib import Path
+          run=os.environ['RUN_ACCESSION']; d=json.load(open('input/release-assets.json'))
+          if d['isDraft']:raise SystemExit('Source release is draft')
+          assets={a['name']:a['size'] for a in d['assets']}
+          names=[]
+          for line in Path('input/parts-sha256.txt').read_text().splitlines():
+              digest,name=line.split(maxsplit=1);name=name.strip().lstrip('*')
+              if not re.fullmatch(r'[0-9a-f]{64}',digest) or not re.fullmatch(re.escape(run)+r'\.sra\.part[0-9]{3}',name):raise SystemExit('Invalid part manifest')
+              if name not in assets:raise SystemExit('Missing source asset '+name)
+              names.append((digest,name))
+          if not names or [n for _,n in names]!=[run+'.sra.part'+str(i).zfill(3) for i in range(len(names))]:raise SystemExit('Noncontiguous or unsorted parts')
+          size=sum(assets[n] for _,n in names);free=shutil.disk_usage('.').free
+          if free<size+10_000_000_000:raise SystemExit(f'BLOCKED disk: input {size}, free {free}, required {size+10_000_000_000}')
+          Path('input/parts.list').write_text(''.join(d+' '+n+'\n' for d,n in names))
+          print('Parts:',len(names),'input bytes:',size,'free bytes:',free)
+          PY
+          while read -r digest part; do
+            gh release download "$tag" --pattern "$part" --dir input
+            printf '%s  %s\n' "$digest" "input/$part" | sha256sum -c
+            cat "input/$part" >> "input/$RUN_ACCESSION.sra"
+            rm "input/$part"
+          done < input/parts.list
+          (cd input && sha256sum -c original-sha256.txt) | tee results/restored-source-check.txt
+          vdb-validate "input/$RUN_ACCESSION.sra" 2>&1 | tee results/restored-vdb-check.txt
+          cp input/original-sha256.txt input/parts-sha256.txt results/
+          df -B1 . > results/disk-before-sketch.txt
+      - name: Sketch all reads without FASTQ disk copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/count-stream.py" <<'PY'
+          import json,sys
+          lines=0; total=0
+          while True:
+              b=sys.stdin.buffer.read(1024*1024)
+              if not b:break
+              lines+=b.count(b'\n');total+=len(b)
+              sys.stdout.buffer.write(b)
+          if not lines or lines%4:raise SystemExit('Invalid or empty FASTQ stream')
+          with open('results/stream-counts.json','w') as f:json.dump({'lines':lines,'records':lines//4,'bytes':total},f)
+          PY
+          /usr/bin/time -v -o results/sketch-time.txt bash -o pipefail -c 'fasterq-dump "input/$RUN_ACCESSION.sra" --split-spot --stdout --temp temp --threads 2 | python3 "$RUNNER_TEMP/count-stream.py" | sourmash sketch dna -p k=21,k=31,scaled=1000,abund - --name "$RUN_ACCESSION" -o "results/$RUN_ACCESSION.sig"'
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          run=os.environ['RUN_ACCESSION']; data=json.load(open('results/'+run+'.sig'))
+          sigs=[s for entry in data for s in entry['signatures']]
+          if {s['ksize'] for s in sigs}!={21,31}:raise SystemExit('Unexpected sketch parameters')
+          if any(not s.get('mins') or len(s['mins'])!=len(s.get('abundances',[])) for s in sigs):raise SystemExit('Empty sketch or missing abundance')
+          meta={'run':run,'source_labels':os.environ['SOURCES'],'sample_accessions':os.environ['SAMPLE_ACCESSIONS'],'params':'k21,k31,scaled1000,abund','input':'all reads streamed from independently restored normalized SRA','caveat':'lossy sketch, not all unique sequences; no novel-species claim'}
+          Path('results/context.json').write_text(json.dumps(meta,indent=2)+'\n')
+          print('Retained hash counts:',[(s['ksize'],len(s['mins'])) for s in sigs])
+          PY
+          sha256sum "results/$RUN_ACCESSION.sig" > results/sketch-sha256.txt
+          df -B1 . > results/disk-after-sketch.txt
+      - name: Publish per-run sketch
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "broad-sketch-$RUN_ACCESSION-v1" --target "$GITHUB_SHA" --title "Broad screening sketch $RUN_ACCESSION" --notes "Per-run full-read lossy DNA sketch; no novel-species claim. Original SRA and provenance remain available." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: broad-sketch-diagnostics-${{ inputs.accession }}
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 30
