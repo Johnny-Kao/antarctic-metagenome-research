@@ -1,7 +1,7 @@
 name: Broad first-pass SRA screening
 on:
   workflow_run:
-    workflows: ["Validate streaming sketch against full-read pilot"]
+    workflows: ["Broad low-disk large sample canary"]
     types: [completed]
 permissions:
   contents: write
