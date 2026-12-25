@@ -1,0 +1,32 @@
+name: Broad verified low-disk recovery canary
+on:
+  push:
+    paths:
+      - .github/workflows/broad-verified-recovery-canary-20261226.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: broad-lowdisk-pilot-diagnostics
+          run-id: 51836912494
+          github-token: ${{ github.token }}
+          path: results
+      - name: Verify completed equivalence evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c results/SHA256SUMS.txt
+          grep -Fx 'PASS: same record count, k=21 and k=31 hashes, abundances and max_hash. One input run; not a guarantee for other layouts.' results/equivalence.txt
+  canary:
+    needs: verify
+    uses: ./.github/workflows/broad-screen-stream-reusable.yml
+    with:
+      accession: ERR12075129
+      sources: PRJEB66330
+      sample_accessions: SAMEA114426144
