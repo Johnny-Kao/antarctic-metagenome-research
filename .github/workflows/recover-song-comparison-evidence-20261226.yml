@@ -1,0 +1,33 @@
+name: Recover Song pilot comparison evidence
+on:
+  push:
+    paths:
+      - .github/workflows/recover-song-comparison-evidence-20261226.yml
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: broad-pilot-song-comparison-diagnostics
+          run-id: 51836881194
+          github-token: ${{ github.token }}
+          path: results
+      - name: Verify and preserve comparison outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c results/SHA256SUMS.txt
+          mkdir -p research/results/2026-12-26-song-pilot
+          cp results/*-song-gather.csv results/*-song-gather.log results/LIMITATIONS.txt results/sourmash-version.txt research/results/2026-12-26-song-pilot/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add research/results/2026-12-26-song-pilot/
+          git diff --cached --quiet && exit 0
+          git commit -m "Preserve verified Song pilot comparison"
+          git push origin HEAD:main
