@@ -33,6 +33,9 @@ jobs:
               samples[r['run_accession']].add(r['sample_accession'])
           for r in read('normalized-sra-releases-20261220.tsv'):
               sources[r['run_accession']].add('Song')
+          for file in ('PRJNA573088-ena-filereport.tsv','PRJNA1267735-ena-filereport.tsv'):
+              for r in read(file):
+                  if r.get('sample_accession'):samples[r['run_accession']].add(r['sample_accession'])
           for r in read('ross-weddell-shotgun-ena-20261220.tsv'):
               sources[r['run']].add(r['project'])
               samples[r['run']].add(r['biosample'])
@@ -66,7 +69,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release create broad-sra-census-20261226 --target "$GITHUB_SHA" --title "Published normalized SRA census" --notes "Release inventory only; sample independence and source restoration remain unverified. Other data formats are outside this census." results/*
+          gh release create broad-sra-census-v2-20261226 --target "$GITHUB_SHA" --title "Published normalized SRA census" --notes "Release inventory only; sample independence and source restoration remain unverified. Other data formats are outside this census." results/*
       - uses: actions/upload-artifact@v4
         if: always()
         with:
