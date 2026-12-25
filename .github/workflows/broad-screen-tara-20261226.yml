@@ -1,0 +1,90 @@
+name: Broad screening of acquired Tara FASTQ
+on:
+  workflow_run:
+    workflows: ["Validate streaming sketch against full-read pilot"]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  inventory:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_run' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: select
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import csv,json,os,re
+          with open('data/manifests/tara-085-submitted-fastq-20261220.tsv',newline='') as f:rows=list(csv.DictReader(f,delimiter='\t'))
+          if {r['run_accession'] for r in rows}!={'ERR599104','ERR599125','ERR599176'}:raise SystemExit('Unexpected Tara manifest')
+          tasks=[]
+          for r in rows:
+              files=[x.rsplit('/',1)[-1] for x in r['submitted_ftp'].split(';')]
+              hashes=r['submitted_md5'].split(';')
+              if len(files)!=2 or len(hashes)!=2 or not all(re.fullmatch(r'[A-Za-z0-9_.-]+\.fastq\.gz',x) for x in files) or not all(re.fullmatch(r'[0-9a-f]{32}',x) for x in hashes):raise SystemExit('Invalid submitted-file manifest')
+              tasks.append({'run':r['run_accession'],'file1':files[0],'file2':files[1],'md1':hashes[0],'md2':hashes[1]})
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write('matrix='+json.dumps({'include':tasks},separators=(',',':'))+'\n')
+          PY
+  sketch:
+    needs: inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.matrix) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ matrix.run }}
+      FILE1: ${{ matrix.file1 }}
+      FILE2: ${{ matrix.file2 }}
+      MD1: ${{ matrix.md1 }}
+      MD2: ${{ matrix.md2 }}
+    steps:
+      - name: Restore and validate both submitted FASTQ files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          python3 -m venv "$RUNNER_TEMP/tara-venv"
+          "$RUNNER_TEMP/tara-venv/bin/pip" install 'sourmash==4.9.4'
+          echo "$RUNNER_TEMP/tara-venv/bin" >> "$GITHUB_PATH"
+          sourcemate() {
+            file="$1"; md="$2"; dir="$3"
+            mkdir -p "$dir"
+            tag="ena-submitted-fastq-${file%.fastq.gz}"
+            gh release download "$tag" --pattern "$file.part*" --pattern parts-sha256.txt --pattern original-sha256.txt --dir "$dir"
+            (cd "$dir" && sha256sum -c parts-sha256.txt)
+            cat "$dir/$file".part* > "$dir/$file"
+            (cd "$dir" && sha256sum -c original-sha256.txt)
+            printf '%s  %s\n' "$md" "$dir/$file" | md5sum -c
+            gzip -t "$dir/$file"
+            rm "$dir/$file".part*
+          }
+          sourcemate "$FILE1" "$MD1" input/mate1
+          sourcemate "$FILE2" "$MD2" input/mate2
+          printf 'run=%s\nsource=ENA-author-submitted-clean-FASTQ\nfiles=%s;%s\nmd5=%s;%s\n' "$RUN" "$FILE1" "$FILE2" "$MD1" "$MD2" > results/source-context.txt
+      - name: Sketch full FASTQ pair
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/sketch-time.txt sourmash sketch dna -p k=21,k=31,scaled=1000,abund --merge "$RUN" "input/mate1/$FILE1" "input/mate2/$FILE2" -o "results/$RUN.sig"
+          python3 - <<'PY'
+          import json,os
+          sigs=[s for e in json.load(open('results/'+os.environ['RUN']+'.sig')) for s in e['signatures']]
+          if {s['ksize'] for s in sigs}!={21,31} or any(not s.get('mins') or len(s['mins'])!=len(s.get('abundances',[])) for s in sigs):raise SystemExit('Invalid sketch')
+          PY
+          sourmash --version > results/sourmash-version.txt 2>&1
+          sha256sum "results/$RUN.sig" > results/sketch-sha256.txt
+          gh release create "broad-sketch-$RUN-v1" --target "$GITHUB_SHA" --title "Broad screening sketch $RUN" --notes "Author-submitted cleaned FASTQ, not instrument raw reads; full-file lossy sketch; not a species claim." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tara-sketch-diagnostics-${{ matrix.run }}
+          path: results/
+          if-no-files-found: ignore
+          retention-days: 30
