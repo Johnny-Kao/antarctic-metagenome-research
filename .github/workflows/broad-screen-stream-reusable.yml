@@ -85,7 +85,7 @@ jobs:
           if not lines or lines%4:raise SystemExit('Invalid or empty FASTQ stream')
           with open('results/stream-counts.json','w') as f:json.dump({'lines':lines,'records':lines//4,'bytes':total},f)
           PY
-          /usr/bin/time -v -o results/sketch-time.txt bash -o pipefail -c 'fasterq-dump "input/$RUN_ACCESSION.sra" --split-spot --stdout --temp temp --threads 2 | python3 "$RUNNER_TEMP/count-stream.py" | sourmash sketch dna -p k=21,k=31,scaled=1000,abund - --name "$RUN_ACCESSION" -o "results/$RUN_ACCESSION.sig"'
+          /usr/bin/time -v -o results/sketch-time.txt bash -o pipefail -c 'fastq-dump "input/$RUN_ACCESSION.sra" --split-spot --skip-technical --stdout | python3 "$RUNNER_TEMP/count-stream.py" | sourmash sketch dna -p k=21,k=31,scaled=1000,abund - --name "$RUN_ACCESSION" -o "results/$RUN_ACCESSION.sig"'
           python3 - <<'PY'
           import json,os
           from pathlib import Path
