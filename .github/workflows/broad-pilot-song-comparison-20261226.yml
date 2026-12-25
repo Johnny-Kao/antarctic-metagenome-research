@@ -1,0 +1,59 @@
+name: Compare pilot sketches against Song 186 MAGs
+on:
+  workflow_run:
+    workflows: ["Broad DNA sketch full-read pilots"]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  compare:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '3310eca25cf47c7cb4da616e17724db744bf4cff' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Retrieve verified pilot and reference sketches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          gh release download broad-song-186-sketches-20261226 --pattern song-186-reference.zip --pattern reference-sha256.txt --dir results
+          sha256sum -c results/reference-sha256.txt
+          for run in ERR5545376 SRR22098112; do
+            mkdir -p "query-$run"
+            gh release download "broad-sketch-pilot-$run-v1" --pattern "$run.sig" --pattern sketch-sha256.txt --dir "query-$run"
+            expected=$(cut -d ' ' -f1 "query-$run/sketch-sha256.txt")
+            actual=$(sha256sum "query-$run/$run.sig" | cut -d ' ' -f1)
+            test "$expected" = "$actual"
+          done
+      - name: Compare to Song reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/comparison-venv"
+          "$RUNNER_TEMP/comparison-venv/bin/pip" install 'sourmash==4.9.4'
+          "$RUNNER_TEMP/comparison-venv/bin/sourmash" --version > results/sourmash-version.txt 2>&1
+          for run in ERR5545376 SRR22098112; do
+            "$RUNNER_TEMP/comparison-venv/bin/sourmash" gather "query-$run/$run.sig" results/song-186-reference.zip -k 31 --csv "results/$run-song-gather.csv" > "results/$run-song-gather.log" 2>&1
+          done
+          printf '%s\n' 'Exploratory comparisons to 186 Song MAGs only; unmatched hashes are not evidence of a novel species. Per-run sketches are lossy, raw sequences retained; reference is incomplete.' > results/LIMITATIONS.txt
+          sha256sum results/* > results/SHA256SUMS.txt
+      - name: Save pilot comparisons
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create broad-pilot-song-comparison-20261226 --target "$GITHUB_SHA" --title "Exploratory pilot comparison against Song MAGs" --notes "Two per-run sketches compared to 186 published MAGs only. No species or novelty claims." results/*-song-gather.csv results/*-song-gather.log results/LIMITATIONS.txt results/sourmash-version.txt results/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: broad-pilot-song-comparison-diagnostics
+          path: |
+            results/*-song-gather.csv
+            results/*-song-gather.log
+            results/LIMITATIONS.txt
+            results/sourmash-version.txt
+            results/SHA256SUMS.txt
+          if-no-files-found: ignore
+          retention-days: 30
