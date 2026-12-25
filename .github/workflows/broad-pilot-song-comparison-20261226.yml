@@ -1,5 +1,6 @@
 name: Compare pilot sketches against Song 186 MAGs
 on:
+  workflow_dispatch:
   workflow_run:
     workflows: ["Broad DNA sketch full-read pilots"]
     types: [completed]
@@ -7,7 +8,7 @@ permissions:
   contents: write
 jobs:
   compare:
-    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '3310eca25cf47c7cb4da616e17724db744bf4cff' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '3310eca25cf47c7cb4da616e17724db744bf4cff') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -36,7 +37,7 @@ jobs:
           "$RUNNER_TEMP/comparison-venv/bin/pip" install 'sourmash==4.9.4'
           "$RUNNER_TEMP/comparison-venv/bin/sourmash" --version > results/sourmash-version.txt 2>&1
           for run in ERR5545376 SRR22098112; do
-            "$RUNNER_TEMP/comparison-venv/bin/sourmash" gather "query-$run/$run.sig" results/song-186-reference.zip -k 31 --csv "results/$run-song-gather.csv" > "results/$run-song-gather.log" 2>&1
+            "$RUNNER_TEMP/comparison-venv/bin/sourmash" gather "query-$run/$run.sig" results/song-186-reference.zip -k 31 -o "results/$run-song-gather.csv" > "results/$run-song-gather.log" 2>&1
           done
           printf '%s\n' 'Exploratory comparisons to 186 Song MAGs only; unmatched hashes are not evidence of a novel species. Per-run sketches are lossy, raw sequences retained; reference is incomplete.' > results/LIMITATIONS.txt
           sha256sum results/*-song-gather.csv results/*-song-gather.log results/LIMITATIONS.txt results/sourmash-version.txt > results/SHA256SUMS.txt
