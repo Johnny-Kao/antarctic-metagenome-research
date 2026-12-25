@@ -1,0 +1,52 @@
+name: Recover large Weddell sketch from artifact
+on:
+  push:
+    paths:
+      - .github/workflows/recover-weddell-sketch-20261226.yml
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: broad-sketch-diagnostics-ERR12075129
+          run-id: 51847700858
+          github-token: ${{ github.token }}
+          path: results
+      - name: Verify recovered sketch and provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c results/sketch-sha256.txt
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          ctx=json.loads(Path('results/context.json').read_text())
+          counts=json.loads(Path('results/stream-counts.json').read_text())
+          if ctx['run']!='ERR12075129' or counts['records']!=197278466:raise SystemExit('Run identity or count mismatch')
+          if 'OK' not in Path('results/restored-source-check.txt').read_text():raise SystemExit('Source checksum evidence missing')
+          if 'consistent' not in Path('results/restored-vdb-check.txt').read_text():raise SystemExit('Source vdb evidence missing')
+          data=json.loads(Path('results/ERR12075129.sig').read_text())
+          sigs=[s for entry in data for s in entry['signatures']]
+          if {s['ksize'] for s in sigs}!={21,31} or any(not s.get('mins') or len(s['mins'])!=len(s.get('abundances',[])) for s in sigs):raise SystemExit('Invalid sketch')
+          print('Verified original computed sketch; no recomputation')
+          PY
+      - name: Publish verified sketch
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create broad-sketch-ERR12075129-v1 --target "$GITHUB_SHA" --title "Broad screening sketch ERR12075129" --notes "Recovered from validated Actions artifact after release failure. Full-read lossy DNA sketch; no novel-species claim." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovered-weddell-sketch-diagnostics
+          path: results/
+          retention-days: 30
