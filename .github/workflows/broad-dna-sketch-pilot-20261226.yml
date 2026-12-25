@@ -1,0 +1,102 @@
+name: Broad DNA sketch full-read pilots
+on:
+  push:
+    paths:
+      - .github/workflows/broad-dna-sketch-pilot-20261226.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sketch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - run: ERR5545376
+            habitat: Ross-ice-shelf
+          - run: SRR22098112
+            habitat: Palmer-water-column
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ matrix.run }}
+      HABITAT: ${{ matrix.habitat }}
+    steps:
+      - name: Set up verified input and tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input reads temp results
+          df -B1 . | tee results/disk-before.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit python3-venv
+          python3 -m venv "$RUNNER_TEMP/sketch-venv"
+          "$RUNNER_TEMP/sketch-venv/bin/pip" install 'sourmash==4.9.4'
+          echo "$RUNNER_TEMP/sketch-venv/bin" >> "$GITHUB_PATH"
+          vdb-validate --version > results/sra-toolkit-version.txt 2>&1
+          "$RUNNER_TEMP/sketch-venv/bin/sourmash" --version > results/sourmash-version.txt 2>&1
+          gh release download "normalized-sra-$RUN_ACCESSION" --pattern "$RUN_ACCESSION.sra.part*" --pattern 'parts-sha256.txt' --pattern 'original-sha256.txt' --pattern 'source-metadata.json' --dir input
+          cd input
+          sha256sum -c parts-sha256.txt | tee ../results/restored-parts-check.txt
+          cat "$RUN_ACCESSION".sra.part* > "$RUN_ACCESSION.sra"
+          sha256sum -c original-sha256.txt | tee ../results/restored-source-check.txt
+          vdb-validate "$RUN_ACCESSION.sra" 2>&1 | tee ../results/restored-vdb-check.txt
+          cp source-metadata.json original-sha256.txt parts-sha256.txt ../results/
+          rm "$RUN_ACCESSION".sra.part*
+      - name: Decode complete reads
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/decode-time.txt fasterq-dump "input/$RUN_ACCESSION.sra" --split-files --outdir reads --temp temp --threads 2
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          fs=sorted(Path('reads').glob('*.fastq'))
+          if not fs or len(fs)>3:raise SystemExit('Unexpected FASTQ output count')
+          rows=[]
+          for p in fs:
+              with p.open('rb') as f: n=sum(1 for _ in f)
+              if n==0 or n%4:raise SystemExit('Empty or malformed FASTQ line count: '+str(p))
+              rows.append({'file':p.name,'lines':n,'records':n//4,'bytes':p.stat().st_size})
+          Path('results/fastq-counts.json').write_text(json.dumps(rows,indent=2)+'\n')
+          print(json.dumps(rows))
+          PY
+          df -B1 . | tee results/disk-after-decode.txt
+      - name: Create and inspect per-run DNA sketches
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/sketch-time.txt sourmash sketch dna -p k=21,k=31,scaled=1000,abund --merge "$RUN_ACCESSION" reads/*.fastq -o "results/$RUN_ACCESSION.sig"
+          sourmash sig describe "results/$RUN_ACCESSION.sig" > results/signature-description.txt
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          p=Path('results')/(os.environ['RUN_ACCESSION']+'.sig')
+          data=json.loads(p.read_text())
+          sigs=[s for item in data for s in item['signatures']]
+          if {s['ksize'] for s in sigs}!={21,31}:raise SystemExit('Unexpected k sizes')
+          for s in sigs:
+              if not s.get('mins') or len(s.get('mins',[]))!=len(s.get('abundances',[])):raise SystemExit('Empty sketch or missing abundance')
+          print('Verified both nonempty abundance sketches:',[(s['ksize'],len(s['mins'])) for s in sigs])
+          PY
+          sha256sum "results/$RUN_ACCESSION.sig" > results/sketch-sha256.txt
+          printf 'run=%s\nhabitat=%s\nsource=normalized-sra\nreads=full-run\nparameters=k21,k31,scaled1000,abund\n' "$RUN_ACCESSION" "$HABITAT" > results/pilot-context.txt
+          df -B1 . > results/disk-after-sketch.txt
+      - name: Save pilot outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="broad-sketch-pilot-$RUN_ACCESSION-v1"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "Pilot release exists; investigate before retry"; exit 1; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Broad DNA sketch pilot $RUN_ACCESSION" --notes "Full-run sourmash sketches; lossy k-mer subsample, not novel-species evidence. See source metadata, raw data and limitations in research/2026-12-26-broad-first-pass-screening.md." results/*
+      - name: Retain diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: broad-sketch-pilot-diagnostics-${{ matrix.run }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30
