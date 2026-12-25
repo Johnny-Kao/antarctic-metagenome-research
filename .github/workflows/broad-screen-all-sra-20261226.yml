@@ -1,7 +1,7 @@
 name: Broad first-pass SRA screening
 on:
   workflow_run:
-    workflows: ["Broad verified low-disk recovery canary"]
+    workflows: ["Recover large Weddell sketch from artifact"]
     types: [completed]
 permissions:
   contents: write
