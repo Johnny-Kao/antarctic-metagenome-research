@@ -1,0 +1,61 @@
+name: Build Song MAG sketch baseline
+on:
+  push:
+    paths:
+      - .github/workflows/broad-screen-song-reference-20261226.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Retrieve and verify Song 186 MAG archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          gh release download source-dsmdao-v1 --pattern dereplicated_genomes_50_10.tar.gz
+          printf '%s  %s\n' 6d2f8c8ddbcea87bc9a9664f848f986578fc6e8ca259af24178e26992dd89278 dereplicated_genomes_50_10.tar.gz | tee results/source-sha256.txt | sha256sum -c
+          tar -xzf dereplicated_genomes_50_10.tar.gz
+          shopt -s nullglob
+          genomes=(dereplicated_genomes_50_10/*.fasta)
+          test "${#genomes[@]}" = 186
+          printf '%s\n' "${genomes[@]}" > results/reference-files.txt
+      - name: Sketch each reference separately
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ref-venv"
+          "$RUNNER_TEMP/ref-venv/bin/pip" install 'sourmash==4.9.4'
+          "$RUNNER_TEMP/ref-venv/bin/sourmash" --version > results/sourmash-version.txt 2>&1
+          /usr/bin/time -v -o results/reference-sketch-time.txt "$RUNNER_TEMP/ref-venv/bin/sourmash" sketch dna -p k=21,k=31,scaled=1000 dereplicated_genomes_50_10/*.fasta -o results/song-186-reference.zip
+          "$RUNNER_TEMP/ref-venv/bin/sourmash" sig describe results/song-186-reference.zip > results/reference-description.txt
+          python3 - <<'PY'
+          import csv,zipfile
+          with zipfile.ZipFile('results/song-186-reference.zip') as z:
+              names=z.namelist()
+              mf=[x for x in names if x.endswith('SOURMASH-MANIFEST.csv')]
+              if len(mf)!=1:raise SystemExit('Missing or ambiguous sourmash manifest')
+              text=z.read(mf[0]).decode().splitlines()
+              rows=list(csv.DictReader(x for x in text if not x.startswith('#')))
+              counts={k:sum(int(r['ksize'])==k for r in rows) for k in (21,31)}
+              print('Reference signature count by k:',counts)
+              if counts!={21:186,31:186}:raise SystemExit('Unexpected signature count')
+          PY
+          sha256sum results/song-186-reference.zip > results/reference-sha256.txt
+      - name: Publish reference sketches
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create broad-song-186-sketches-20261226 --target "$GITHUB_SHA" --title "Song 186 MAG baseline sketches" --notes "Derived from Song et al. DOI 10.1099/mgen.0.001847, author dsMDAO MAGs v1.0.0, CC BY 4.0. This baseline is incomplete as a general reference and a nonmatch is not a new species." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: broad-song-baseline-diagnostics
+          path: results/
+          retention-days: 30
