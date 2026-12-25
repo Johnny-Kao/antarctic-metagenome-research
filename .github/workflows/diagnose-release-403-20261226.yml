@@ -1,0 +1,33 @@
+name: Diagnose release creation permission
+on:
+  push:
+    paths:
+      - .github/workflows/diagnose-release-403-20261226.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check authenticated release creation
+        shell: bash
+        run: |
+          set -uo pipefail
+          tag="release-diagnostic-$GITHUB_RUN_ID"
+          set +e
+          gh api -i -X POST "repos/$GH_REPO/releases" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" -f name="Temporary release diagnostic" -F draft=true > response.txt 2>&1
+          code=$?
+          set -e
+          python3 - <<'PY'
+          import re
+          s=open('response.txt',encoding='utf-8',errors='replace').read()
+          for line in s.splitlines():
+              if re.match(r'(?i)^(HTTP/|x-ratelimit-|retry-after:|x-accepted-github-permissions:|x-github-request-id:|\{|\s*"(message|documentation_url|status)")',line):
+                  print(line[:1000])
+          PY
+          if [ "$code" -ne 0 ]; then exit "$code"; fi
+          gh release delete "$tag" --yes
