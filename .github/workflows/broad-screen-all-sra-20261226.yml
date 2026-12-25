@@ -1,0 +1,77 @@
+name: Broad first-pass SRA screening
+on:
+  workflow_run:
+    workflows: ["Validate streaming sketch against full-read pilot"]
+    types: [completed]
+permissions:
+  contents: write
+jobs:
+  inventory:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_run' }}
+    runs-on: ubuntu-24.04
+    outputs:
+      first: ${{ steps.select.outputs.first }}
+      second: ${{ steps.select.outputs.second }}
+      first_count: ${{ steps.select.outputs.first_count }}
+      second_count: ${{ steps.select.outputs.second_count }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: select
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p inventory
+          gh release download broad-sra-census-v2-20261226 --pattern acquired-normalized-sra-census.tsv --pattern SHA256SUMS.txt --dir inventory
+          (cd inventory && sha256sum -c SHA256SUMS.txt --ignore-missing)
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > inventory/releases.json
+          python3 - <<'PY'
+          import csv,json,os,re
+          with open('inventory/acquired-normalized-sra-census.tsv',newline='') as f:rows=list(csv.DictReader(f,delimiter='\t'))
+          if len(rows)!=360 or len({r['run_accession'] for r in rows})!=360:raise SystemExit('Unexpected census')
+          if not all(re.fullmatch(r'(ERR|SRR)[0-9]+',r['run_accession']) for r in rows):raise SystemExit('Invalid accession')
+          releases=[r for page in json.load(open('inventory/releases.json')) for r in page]
+          tags={r['tag_name']:r['draft'] for r in releases}
+          pilots={'ERR5545376','SRR22098112'}
+          todo=[];blocked=[]
+          for r in rows:
+              run=r['run_accession']
+              if run in pilots:continue
+              tag='broad-sketch-'+run+'-v1'
+              if tags.get(tag) is True:blocked.append(run)
+              elif tag not in tags:todo.append({'accession':run,'sources':r['sources'],'sample_accessions':r['sample_accessions']})
+          todo.sort(key=lambda x:x['accession'])
+          groups={'first':todo[::2],'second':todo[1::2]}
+          print('Total input:',len(rows),'existing pilot:',len(pilots),'scheduled:',len(todo),'drafts held:',blocked)
+          if max(map(len,groups.values()))>256:raise SystemExit('Matrix exceeds GitHub limit')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              for name,group in groups.items():
+                  f.write(name+'='+json.dumps({'include':group},separators=(',',':'))+'\n')
+                  f.write(name+'_count='+str(len(group))+'\n')
+          PY
+  first:
+    needs: inventory
+    if: ${{ needs.inventory.outputs.first_count != '0' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.first) }}
+    uses: ./.github/workflows/broad-screen-stream-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      sources: ${{ matrix.sources }}
+      sample_accessions: ${{ matrix.sample_accessions }}
+  second:
+    needs: inventory
+    if: ${{ needs.inventory.outputs.second_count != '0' }}
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.inventory.outputs.second) }}
+    uses: ./.github/workflows/broad-screen-stream-reusable.yml
+    with:
+      accession: ${{ matrix.accession }}
+      sources: ${{ matrix.sources }}
+      sample_accessions: ${{ matrix.sample_accessions }}
