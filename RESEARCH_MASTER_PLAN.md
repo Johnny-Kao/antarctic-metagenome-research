@@ -1,6 +1,6 @@
 # Antarctic Marine Metagenome — Research Master Plan
 
-> **2026-12-26 工作方向更新：** 使用者確認先將已取得的全部資料逐 run 做廣域篩選，再依實際訊號選定深入研究的樣本；深度與棲地主要用於解釋與後續驗證，不作唯一的前置過濾。詳細狀態與限制見 [broad screening checkpoint](research/2026-12-26-broad-first-pass-screening.md)。既有下方狀態表部分為 2026-12-20 快照；目前 Release 盤點為 360 個 normalized SRA run（不等於 360 個獨立樣本），另有 FASTQ 資料尚須納入盤點。sketch 是抽樣摘要，不能將未匹配訊號等同新物種，也不能以未出現排除稀有物種。\n
+> **2026-12-26 工作方向更新：** 使用者確認先將已取得的全部資料逐 run 做廣域篩選，再依實際訊號選定深入研究的樣本；深度與棲地主要用於解釋與後續驗證，不作唯一的前置過濾。詳細狀態與限制見 [broad screening checkpoint](research/2026-12-26-broad-first-pass-screening.md)。既有下方狀態表部分為 2026-12-20 快照；目前 Release 盤點為 360 個 normalized SRA run（不等於 360 個獨立樣本），另有 FASTQ 資料尚須納入盤點。sketch 是抽樣摘要，不能將未匹配訊號等同新物種，也不能以未出現排除稀有物種。
 > 專案的研究入口與持續更新的主計畫。所有新工作先讀本檔、最新 checkpoint，並核對 GitHub 即時狀態；過往記錄是歷史快照，不代表現況。
 >
 > 最後核對：2026-12-20（Asia/Tokyo）。本檔建立前的 main HEAD：`bd61ebd0f81110da33bdd1dbe10eb38ce0fd7bdb`。本檔自身的 commit 以 GitHub 當前紀錄為準，避免自我參照。
