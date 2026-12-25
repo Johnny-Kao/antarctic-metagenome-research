@@ -1,0 +1,36 @@
+name: Preserve recovered Song MAG reference sketches
+on:
+  push:
+    paths:
+      - .github/workflows/recover-song-reference-20261226.yml
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  recover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: broad-song-baseline-diagnostics
+          run-id: 51816979994
+          github-token: ${{ github.token }}
+          path: results
+      - name: Verify and publish precomputed reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c results/reference-sha256.txt
+          test "$(wc -l < results/reference-files.txt)" -eq 186
+          gh release create broad-song-186-sketches-20261226 --target "$GITHUB_SHA" --title "Song 186 MAG baseline sketches" --notes "Recovered from validated Actions artifact. Derived from Song et al. DOI 10.1099/mgen.0.001847, author dsMDAO MAGs v1.0.0, CC BY 4.0. A nonmatch is not a new species." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: broad-song-reference-recovery-diagnostics
+          path: results/
+          retention-days: 30
