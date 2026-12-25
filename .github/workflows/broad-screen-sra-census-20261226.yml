@@ -1,0 +1,75 @@
+name: Census acquired SRA for broad screening
+on:
+  push:
+    paths:
+      - .github/workflows/broad-screen-sra-census-20261226.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  census:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inventory published release assets and source manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > releases.json
+          python3 - <<'PY'
+          import csv,json,os,re,collections
+          from pathlib import Path
+          root=Path('data/manifests')
+          def read(name):
+              with (root/name).open(newline='') as f:return list(csv.DictReader(f,delimiter='\t'))
+          sources=collections.defaultdict(set)
+          samples=collections.defaultdict(set)
+          for r in read('ace-palmer-ena-raw-inventory-20261221.tsv'):
+              sources[r['run_accession']].add(r['dataset'])
+              samples[r['run_accession']].add(r['sample_accession'])
+          for r in read('normalized-sra-releases-20261220.tsv'):
+              sources[r['run_accession']].add('Song')
+          for r in read('ross-weddell-shotgun-ena-20261220.tsv'):
+              sources[r['run']].add(r['project'])
+              samples[r['run']].add(r['biosample'])
+          for r in read('cao-kerguelen-scale-sponge-runs-20261220.tsv'):
+              sources[r['run']].add(r['project'])
+              if r.get('biosample'):samples[r['run']].add(r['biosample'])
+          for r in read('sots-sinking-suspended-ena-20261220.tsv'):
+              sources[r['run_accession']].add('SOTS')
+              samples[r['run_accession']].add(r['sample_accession'])
+          releases=[r for page in json.load(open('releases.json')) for r in page]
+          rows=[]
+          for rel in releases:
+              tag=rel['tag_name']
+              if rel['draft'] or not re.fullmatch(r'normalized-sra-(ERR|SRR)[0-9]+',tag):continue
+              run=tag.removeprefix('normalized-sra-')
+              assets=rel['assets']
+              parts=[a for a in assets if re.fullmatch(re.escape(run)+r'\.sra\.part[0-9]+',a['name'])]
+              names={a['name'] for a in assets}
+              rows.append({'run_accession':run,'sources':';'.join(sorted(sources[run])) or 'UNMAPPED','sample_accessions':';'.join(sorted(samples[run])) or 'UNKNOWN','release_url':rel['html_url'],'part_count':len(parts),'bytes':sum(a['size'] for a in parts),'has_part_checksums':'parts-sha256.txt' in names,'has_source_checksum':'original-sha256.txt' in names,'has_source_metadata':'source-metadata.json' in names,'status':'INVENTORY_ONLY_NOT_INDEPENDENT_RESTORE'})
+          rows.sort(key=lambda x:x['run_accession'])
+          if len({r['run_accession'] for r in rows})!=len(rows):raise SystemExit('Duplicate release accessions')
+          with open('results/acquired-normalized-sra-census.tsv','w',newline='') as f:
+              w=csv.DictWriter(f,fieldnames=list(rows[0]),delimiter='\t')
+              w.writeheader();w.writerows(rows)
+          summary={'published_normalized_sra_runs':len(rows),'sum_part_bytes':sum(r['bytes'] for r in rows),'unmapped_run_accessions':[r['run_accession'] for r in rows if r['sources']=='UNMAPPED'],'without_parts':[r['run_accession'] for r in rows if not r['part_count']],'missing_part_checksums':[r['run_accession'] for r in rows if not r['has_part_checksums']],'unknown_sample_count':sum(r['sample_accessions']=='UNKNOWN' for r in rows),'scope':'Published normalized SRA releases only; does not include downloaded Tara FASTQ or any other format; accession is not necessarily an independent sample.'}
+          Path('results/census-summary.json').write_text(json.dumps(summary,indent=2)+'\n')
+          print(json.dumps(summary,indent=2))
+          PY
+          sha256sum results/* > results/SHA256SUMS.txt
+      - name: Preserve census
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create broad-sra-census-20261226 --target "$GITHUB_SHA" --title "Published normalized SRA census" --notes "Release inventory only; sample independence and source restoration remain unverified. Other data formats are outside this census." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: broad-sra-census-diagnostics
+          path: results/
+          retention-days: 30
