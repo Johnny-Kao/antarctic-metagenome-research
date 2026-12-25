@@ -39,7 +39,7 @@ jobs:
             "$RUNNER_TEMP/comparison-venv/bin/sourmash" gather "query-$run/$run.sig" results/song-186-reference.zip -k 31 --csv "results/$run-song-gather.csv" > "results/$run-song-gather.log" 2>&1
           done
           printf '%s\n' 'Exploratory comparisons to 186 Song MAGs only; unmatched hashes are not evidence of a novel species. Per-run sketches are lossy, raw sequences retained; reference is incomplete.' > results/LIMITATIONS.txt
-          sha256sum results/* > results/SHA256SUMS.txt
+          sha256sum results/*-song-gather.csv results/*-song-gather.log results/LIMITATIONS.txt results/sourmash-version.txt > results/SHA256SUMS.txt
       - name: Save pilot comparisons
         shell: bash
         run: |
