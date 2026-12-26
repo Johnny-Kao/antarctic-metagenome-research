@@ -43,7 +43,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release create broad-sketch-ERR12075129-v1 --target "$GITHUB_SHA" --title "Broad screening sketch ERR12075129" --notes "Recovered from validated Actions artifact after release failure. Full-read lossy DNA sketch; no novel-species claim." results/*
+          gh release create broad-sketch-ERR12075129-v1 --target main --title "Broad screening sketch ERR12075129" --notes "Recovered from validated Actions artifact after release failure. Full-read lossy DNA sketch; no novel-species claim." results/*
       - uses: actions/upload-artifact@v4
         if: always()
         with:
