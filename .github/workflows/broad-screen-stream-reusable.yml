@@ -93,7 +93,7 @@ jobs:
           sigs=[s for entry in data for s in entry['signatures']]
           if {s['ksize'] for s in sigs}!={21,31}:raise SystemExit('Unexpected sketch parameters')
           if any(not s.get('mins') or len(s['mins'])!=len(s.get('abundances',[])) for s in sigs):raise SystemExit('Empty sketch or missing abundance')
-          meta={'run':run,'source_labels':os.environ['SOURCES'],'sample_accessions':os.environ['SAMPLE_ACCESSIONS'],'params':'k21,k31,scaled1000,abund','input':'all reads streamed from independently restored normalized SRA','caveat':'lossy sketch, not all unique sequences; no novel-species claim'}
+          meta={'run':run,'source_labels':os.environ['SOURCES'],'sample_accessions':os.environ['SAMPLE_ACCESSIONS'],'workflow_sha':os.environ['GITHUB_SHA'],'params':'k21,k31,scaled1000,abund','input':'all reads streamed from independently restored normalized SRA','caveat':'lossy sketch, not all unique sequences; no novel-species claim'}
           Path('results/context.json').write_text(json.dumps(meta,indent=2)+'\n')
           print('Retained hash counts:',[(s['ksize'],len(s['mins'])) for s in sigs])
           PY
@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release create "broad-sketch-$RUN_ACCESSION-v1" --target "$GITHUB_SHA" --title "Broad screening sketch $RUN_ACCESSION" --notes "Per-run full-read lossy DNA sketch; no novel-species claim. Original SRA and provenance remain available." results/*
+          gh release create "broad-sketch-$RUN_ACCESSION-v1" --target main --title "Broad screening sketch $RUN_ACCESSION" --notes "Per-run full-read lossy DNA sketch; no novel-species claim. Original SRA and provenance remain available." results/*
       - uses: actions/upload-artifact@v4
         if: always()
         with:
