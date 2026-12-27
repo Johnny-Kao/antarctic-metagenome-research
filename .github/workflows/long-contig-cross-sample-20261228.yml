@@ -1,0 +1,112 @@
+name: Exploratory long-contig cross-sample screen
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download verified existing inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/assembly work/song work/queries results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir work/assembly
+          gh release download broad-song-186-sketches-20261226 --pattern song-186-reference.zip --pattern reference-sha256.txt --dir work/song
+          for entry in 'ERR5545376:broad-sketch-pilot-ERR5545376-v1' 'SRR22098112:broad-sketch-pilot-SRR22098112-v1' 'ERR14025320:broad-sketch-ERR14025320-v1'; do
+            run="${entry%%:*}"; tag="${entry#*:}"
+            mkdir -p "work/queries/$run"
+            gh release download "$tag" --pattern "$run.sig" --pattern sketch-sha256.txt --dir "work/queries/$run"
+          done
+          python3 - <<'PY'
+          import gzip,hashlib,pathlib
+          def digest(p, compressed=False):
+              h=hashlib.sha256()
+              with (gzip.open(p,'rb') if compressed else open(p,'rb')) as f:
+                  for b in iter(lambda:f.read(8*1024*1024),b''):h.update(b)
+              return h.hexdigest()
+          checks=[('work/assembly/final.contigs.fa.gz','work/assembly/contigs-sha256.txt',True),
+                  ('work/song/song-186-reference.zip','work/song/reference-sha256.txt',False)]
+          for run in ['ERR5545376','SRR22098112','ERR14025320']:
+              checks.append((f'work/queries/{run}/{run}.sig',f'work/queries/{run}/sketch-sha256.txt',False))
+          with open('results/input-sha256.tsv','w') as out:
+              for p,manifest,z in checks:
+                  expected=pathlib.Path(manifest).read_text().split()[0]
+                  actual=digest(p,z)
+                  if actual != expected:raise SystemExit(f'Checksum mismatch for {p}: {actual} != {expected}')
+                  out.write(f'{p}\t{actual}\tverified\n')
+          PY
+          sourmash --version > results/sourmash-version.txt 2>&1
+      - name: Screen long contigs
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/resource-usage.txt python3 - <<'PY'
+          import csv,gzip,json
+          import sourmash
+          from sourmash import MinHash
+          from sourmash.signature import load_file_as_signatures
+
+          def read_hashes(path):
+              sigs=[s for s in load_file_as_signatures(path) if s.minhash.ksize==31 and s.minhash.scaled==1000 and s.minhash.moltype=='DNA']
+              if not sigs:raise ValueError('No compatible signatures: '+path)
+              hashes=set()
+              for sig in sigs:hashes.update(sig.minhash.hashes)
+              return hashes,len(sigs)
+          runs=['ERR5545376','SRR22098112','ERR14025320']
+          samples={run:read_hashes(f'work/queries/{run}/{run}.sig')[0] for run in runs}
+          song,nref=read_hashes('work/song/song-186-reference.zip')
+          if nref!=186:raise ValueError(f'Expected 186 Song k31 references, got {nref}')
+          def fasta(path):
+              name=None;seq=[]
+              with gzip.open(path,'rt') as f:
+                  for line in f:
+                      if line.startswith('>'):
+                          if name is not None:yield name,''.join(seq)
+                          name=line[1:].strip().split()[0];seq=[]
+                      else:seq.append(line.strip())
+                  if name is not None:yield name,''.join(seq)
+          fields=['contig_id','length_bp','n_sketch_hashes','song_union_shared','song_union_fraction']
+          for run in runs:fields += [run+'_shared',run+'_fraction']
+          fields += ['screen_pass']
+          counts={'assembly_contigs':0,'long_contigs':0,'zero_hash_contigs':0,'screen_pass':0,'song_k31_signatures':nref}
+          with open('results/long-contigs.tsv','w',newline='') as f:
+              writer=csv.DictWriter(f,fieldnames=fields,delimiter='\t');writer.writeheader()
+              for name,seq in fasta('work/assembly/final.contigs.fa.gz'):
+                  counts['assembly_contigs']+=1
+                  if len(seq)<10000:continue
+                  counts['long_contigs']+=1
+                  mh=MinHash(n=0,ksize=31,scaled=1000)
+                  mh.add_sequence(seq,force=True)
+                  hashes=set(mh.hashes); n=len(hashes)
+                  if not n:counts['zero_hash_contigs']+=1
+                  song_n=len(hashes & song);song_f=song_n/n if n else 0.0
+                  row={'contig_id':name,'length_bp':len(seq),'n_sketch_hashes':n,'song_union_shared':song_n,'song_union_fraction':round(song_f,6)}
+                  hit=False
+                  for run in runs:
+                      shared=len(hashes & samples[run]); frac=shared/n if n else 0.0
+                      row[run+'_shared']=shared;row[run+'_fraction']=round(frac,6)
+                      hit |= shared>=2 and frac>=0.20
+                  passed=n>0 and song_f<0.20 and hit
+                  row['screen_pass']=int(passed)
+                  counts['screen_pass']+=int(passed);writer.writerow(row)
+          with open('results/summary.json','w') as f:json.dump(counts,f,indent=2)
+          print(json.dumps(counts,indent=2))
+          PY
+      - name: Upload results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: long-contig-cross-sample-screen
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
