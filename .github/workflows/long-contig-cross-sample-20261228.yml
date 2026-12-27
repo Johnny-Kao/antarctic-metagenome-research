@@ -45,7 +45,7 @@ jobs:
                   if actual != expected:raise SystemExit(f'Checksum mismatch for {p}: {actual} != {expected}')
                   out.write(f'{p}\t{actual}\tverified\n')
           PY
-          sourmash --version > results/sourmash-version.txt 2>&1
+          "$RUNNER_TEMP/sm/bin/sourmash" --version > results/sourmash-version.txt 2>&1
       - name: Screen long contigs
         shell: bash
         run: |
