@@ -1,0 +1,1 @@
+Exploratory k31 scaled sketch comparisons to GTDB RS226 representative bacteria and archaea only. No-match is not a novel-species claim. Raw-read sequencing errors and database incompleteness remain.
