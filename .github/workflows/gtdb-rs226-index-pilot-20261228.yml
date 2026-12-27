@@ -1,0 +1,78 @@
+name: Compare completed pilots with GTDB RS226
+on:
+  push:
+    paths:
+      - .github/workflows/gtdb-rs226-index-pilot-20261228.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare reference and query sketches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results query
+          python3 -m venv "$RUNNER_TEMP/gtdb-venv"
+          "$RUNNER_TEMP/gtdb-venv/bin/pip" install 'sourmash==4.9.4'
+          echo "$RUNNER_TEMP/gtdb-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/gtdb-venv/bin/sourmash" --version > results/sourmash-version.txt 2>&1
+          url='https://farm.cse.ucdavis.edu/~ctbrown/sourmash-db.new/gtdb-rs226/gtdb-reps-rs226-k31.dna.zip'
+          printf '%s\n' "$url" > results/reference-url.txt
+          date -u +%FT%TZ > results/reference-download-time-utc.txt
+          curl -fL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 1800 -o gtdb-rs226-reps-k31.zip "$url"
+          sha256sum gtdb-rs226-reps-k31.zip > results/reference-local-sha256.txt
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('gtdb-rs226-reps-k31.zip') as z:
+              bad=z.testzip()
+              if bad:raise SystemExit('Reference ZIP CRC failure: '+bad)
+              print('Validated archive structure and CRC:',len(z.namelist()),'entries')
+          PY
+          for item in 'ERR5545376:broad-sketch-pilot-ERR5545376-v1' 'SRR22098112:broad-sketch-pilot-SRR22098112-v1' 'ERR14025320:broad-sketch-ERR14025320-v1'; do
+            run="${item%%:*}"; tag="${item#*:}"
+            mkdir -p "query/$run"
+            gh release download "$tag" --pattern "$run.sig" --pattern sketch-sha256.txt --dir "query/$run"
+            expected=$(cut -d ' ' -f1 "query/$run/sketch-sha256.txt")
+            actual=$(sha256sum "query/$run/$run.sig" | cut -d ' ' -f1)
+            test "$expected" = "$actual"
+            printf '%s\t%s\t%s\n' "$run" "$tag" "$actual" >> results/query-checksums.tsv
+          done
+      - name: Compare each query with reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          for run in ERR5545376 SRR22098112 ERR14025320; do
+            echo "Starting GTDB comparison: $run"
+            /usr/bin/time -v -o "results/$run-gtdb-time.txt" sourmash gather "query/$run/$run.sig" gtdb-rs226-reps-k31.zip -k 31 --threshold-bp 50000 -o "results/$run-gtdb.csv" 2>&1 | tee "results/$run-gtdb.log"
+            echo "Completed GTDB comparison: $run"
+          done
+          printf '%s\n' 'Exploratory k31 scaled sketch comparisons to GTDB RS226 representative bacteria and archaea only. No-match is not a novel-species claim. Raw-read sequencing errors and database incompleteness remain.' > results/LIMITATIONS.txt
+          sha256sum results/* > SHA256SUMS.txt
+          cp SHA256SUMS.txt results/
+      - name: Preserve results in research repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p research/results/2026-12-28-gtdb-pilot
+          cp results/* research/results/2026-12-28-gtdb-pilot/
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add research/results/2026-12-28-gtdb-pilot/
+          git diff --cached --quiet && exit 0
+          git commit -m "Record GTDB RS226 screening pilot"
+          git push origin HEAD:main
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gtdb-rs226-comparison-pilot
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30
