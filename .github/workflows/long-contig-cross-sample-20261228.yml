@@ -54,7 +54,7 @@ jobs:
           import csv,gzip,json
           import sourmash
           from sourmash import MinHash
-          from sourmash.signature import load_file_as_signatures
+          from sourmash import load_file_as_signatures
 
           def read_hashes(path):
               sigs=[s for s in load_file_as_signatures(path) if s.minhash.ksize==31 and s.minhash.scaled==1000 and s.minhash.moltype=='DNA']
