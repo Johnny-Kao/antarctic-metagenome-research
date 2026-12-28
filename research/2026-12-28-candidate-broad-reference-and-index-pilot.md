@@ -11,3 +11,11 @@ Record all results, versions and limitations. Cross-sample read mapping, low-com
 ## Execution checkpoint
 
 Triggered [run 52246649317](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52246649317) on commit 96a66fe262769b15c4783f9af30191a092ecef5a. Two independent GitHub-hosted jobs: 12-sample screening and GTDB search. Both were in progress at observation; no result or biological claim yet. Preserve artifacts in GitHub repository after completion; inspect each job outcome, including any failed sample entries. Other bulk indexing continues independently.
+
+## Results checkpoint
+
+[Run 52246649317](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52246649317) succeeded for both jobs. Input full assembly was independently SHA-256 checked and the candidate length is 10,003 bp. Complete outputs including the extracted FASTA, selected sample list, reference checksum and search logs are committed in [results](results/2026-12-28-candidate-followup/).
+
+All 12 selected sample sketches were downloaded and SHA-256 verified; 9 had at least 3 of 13 sampled k31 hashes shared, one had 1, and two had 0. SRR10912851 and SRR10912829 had 13/13; this is sketch containment, not full-contig read mapping, and the source dataset/sample relationships are not yet verified. The 12 smallest eligible files are not representative; sample size, protocol, coverage, shared reads and contamination can all affect results.
+
+GTDB RS226 search loaded 143,384 representative genome signatures. No signature exceeded the 0.07 containment threshold; a single shared query hash of 13 would be about 0.0769, subject to tool comparison semantics. This says only that these sampled k-mers did not yield a reported match against this particular reference under these parameters. It does not establish novelty, rule out known sequences in other databases, or determine organism identity. Query sketch has only 13 sampled hashes. Raw reads mapping, sample independence, gene annotation, full sequence alignment, contamination controls, MAG construction and quality and ANI remain NOT RUN. Research claim: an unvalidated sequence-level lead, not a new species.
