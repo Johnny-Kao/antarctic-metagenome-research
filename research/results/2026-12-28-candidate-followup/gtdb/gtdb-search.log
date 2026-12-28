@@ -1,0 +1,13 @@
+[K
+== This is sourmash version 4.9.4. ==
+[K== Please cite Irber et. al (2024), doi:10.21105/joss.06830. ==
+
+[Kselecting specified query k=31
+[Kloaded query: results/k141_5185.fa... (k=31, DNA)
+[Kloading from 'work/gtdb.zip'...[K--
+[Kloaded 143384 total signatures from 1 locations.
+[Kafter selecting signatures compatible with search, 143384 remain.
+
+0 matches above threshold 0.070:
+similarity   match
+----------   -----
