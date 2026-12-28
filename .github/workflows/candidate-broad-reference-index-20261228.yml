@@ -1,0 +1,153 @@
+name: Candidate broader references and sample indices
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  samples:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain candidate and install tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install 'sourmash==4.9.4'
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir work
+          python3 - <<'PY'
+          import gzip,hashlib,pathlib
+          expected=pathlib.Path('work/contigs-sha256.txt').read_text().split()[0]
+          h=hashlib.sha256()
+          with gzip.open('work/final.contigs.fa.gz','rb') as f:
+              for chunk in iter(lambda:f.read(8*1024*1024),b''):h.update(chunk)
+          if h.hexdigest()!=expected:raise SystemExit('Assembly checksum mismatch')
+          target=None; seq=[]; found=0
+          with gzip.open('work/final.contigs.fa.gz','rt') as f:
+              for line in f:
+                  if line.startswith('>'):
+                      if target:break
+                      target=line[1:].split()[0]=='k141_5185'
+                      if target:found+=1
+                  elif target:seq.append(line.strip())
+          s=''.join(seq)
+          if found!=1 or len(s)!=10003:raise SystemExit(f'Unexpected target: {found}, {len(s)}')
+          pathlib.Path('results/k141_5185.fa').write_text('>k141_5185\n'+s+'\n')
+          pathlib.Path('results/input-sha256.tsv').write_text(f'assembly_uncompressed\t{h.hexdigest()}\nk141_5185_sequence\t{hashlib.sha256(s.encode()).hexdigest()}\n')
+          PY
+      - name: Select and screen available sample indices
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > work/releases.json
+          /usr/bin/time -v -o results/resource-usage.txt python3 - <<'PY'
+          import csv,hashlib,json,pathlib,re,subprocess,sys
+          from sourmash import MinHash,load_file_as_signatures
+          seq=''.join(pathlib.Path('results/k141_5185.fa').read_text().splitlines()[1:])
+          m=MinHash(n=0,ksize=31,scaled=1000); m.add_sequence(seq,force=True); query=set(m.hashes)
+          if len(query)!=13:raise SystemExit(f'Expected 13 hashes, got {len(query)}')
+          releases=[r for page in json.load(open('work/releases.json')) for r in page]
+          excluded={'ERR5545376','SRR22098112','ERR14025320','SRR10156263'}
+          eligible=[]
+          for rel in releases:
+              match=re.fullmatch(r'broad-sketch-((?:ERR|SRR)[0-9]+)-v1',rel['tag_name'])
+              if not match or rel['draft'] or match.group(1) in excluded:continue
+              run=match.group(1)
+              assets={a['name']:a for a in rel['assets']}
+              sig=assets.get(run+'.sig')
+              if not sig or 'sketch-sha256.txt' not in assets:continue
+              eligible.append((sig['size'],run,rel['tag_name']))
+          eligible.sort()
+          chosen=eligible[:12]
+          if len(chosen)<12:raise SystemExit(f'Only {len(chosen)} eligible signatures')
+          fields=['run','release','signature_bytes','state','shared_hashes','query_hashes','fraction','reason']
+          with open('results/screened-runs.tsv','w',newline='') as f:
+              out=csv.DictWriter(f,fields,delimiter='\t');out.writeheader()
+              for size,run,tag in chosen:
+                  print('Screening',run,'bytes',size,flush=True)
+                  row={'run':run,'release':tag,'signature_bytes':size,'query_hashes':len(query)}
+                  folder=pathlib.Path('work')/run;folder.mkdir(exist_ok=True)
+                  try:
+                      subprocess.run(['gh','release','download',tag,'--pattern',run+'.sig','--pattern','sketch-sha256.txt','--dir',str(folder)],check=True,timeout=1200)
+                      expected=(folder/'sketch-sha256.txt').read_text().split()[0]
+                      h=hashlib.sha256()
+                      with open(folder/(run+'.sig'),'rb') as v:
+                          for chunk in iter(lambda:v.read(8*1024*1024),b''):h.update(chunk)
+                      if h.hexdigest()!=expected:raise ValueError('signature sha256 mismatch')
+                      sigs=[s for s in load_file_as_signatures(str(folder/(run+'.sig'))) if s.minhash.ksize==31 and s.minhash.scaled==1000 and s.minhash.moltype=='DNA']
+                      if len(sigs)!=1:raise ValueError(f'Expected one compatible signature, got {len(sigs)}')
+                      shared=len(query.intersection(sigs[0].minhash.hashes))
+                      row.update(state='verified',shared_hashes=shared,fraction=shared/len(query))
+                  except Exception as e:
+                      row.update(state='error',reason=str(e)[:300])
+                  finally:
+                      for p in folder.iterdir():p.unlink()
+                      folder.rmdir()
+                  out.writerow(row);f.flush()
+          pathlib.Path('results/selection.json').write_text(json.dumps({'selection':'12 smallest eligible published sig assets; excludes source and 3 pilot runs','eligible_count':len(eligible),'selected_count':len(chosen)},indent=2)+'\n')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-other-sample-index-results
+          path: results/
+          retention-days: 90
+  gtdb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain candidate and install tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install 'sourmash==4.9.4'
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir work
+          python3 - <<'PY'
+          import gzip,hashlib,pathlib
+          expected=pathlib.Path('work/contigs-sha256.txt').read_text().split()[0]
+          h=hashlib.sha256()
+          with gzip.open('work/final.contigs.fa.gz','rb') as f:
+              for chunk in iter(lambda:f.read(8*1024*1024),b''):h.update(chunk)
+          if h.hexdigest()!=expected:raise SystemExit('Assembly checksum mismatch')
+          target=None; seq=[]; found=0
+          with gzip.open('work/final.contigs.fa.gz','rt') as f:
+              for line in f:
+                  if line.startswith('>'):
+                      if target:break
+                      target=line[1:].split()[0]=='k141_5185'
+                      if target:found+=1
+                  elif target:seq.append(line.strip())
+          s=''.join(seq)
+          if found!=1 or len(s)!=10003:raise SystemExit(f'Unexpected target: {found}, {len(s)}')
+          pathlib.Path('results/k141_5185.fa').write_text('>k141_5185\n'+s+'\n')
+          pathlib.Path('results/input-sha256.tsv').write_text(f'assembly_uncompressed\t{h.hexdigest()}\nk141_5185_sequence\t{hashlib.sha256(s.encode()).hexdigest()}\n')
+          PY
+      - name: Compare candidate with GTDB representatives
+        shell: bash
+        run: |
+          set -euo pipefail
+          url='https://farm.cse.ucdavis.edu/~ctbrown/sourmash-db.new/gtdb-rs226/gtdb-reps-rs226-k31.dna.zip'
+          printf '%s\n' "$url" > results/reference-url.txt
+          curl -fL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 3600 -o work/gtdb.zip "$url"
+          expected=$(cut -d ' ' -f1 research/results/2026-12-28-gtdb-pilot/reference-local-sha256.txt)
+          printf '%s  %s\n' "$expected" work/gtdb.zip | sha256sum -c
+          sha256sum work/gtdb.zip > results/reference-sha256.txt
+          sourmash --version > results/sourmash-version.txt 2>&1
+          sourmash sketch dna -p k=31,scaled=1000 -o work/candidate.sig results/k141_5185.fa
+          /usr/bin/time -v -o results/resource-usage.txt sourmash search work/candidate.sig work/gtdb.zip -k 31 --containment --threshold 0.07 -o results/gtdb-hits.csv > results/gtdb-search.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-gtdb-search-results
+          path: results/
+          retention-days: 90
