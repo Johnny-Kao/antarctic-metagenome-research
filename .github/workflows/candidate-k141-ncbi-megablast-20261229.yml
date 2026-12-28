@@ -1,0 +1,51 @@
+name: Candidate nucleotide megablast retry
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  ncbi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run remote NCBI megablast
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ncbi-blast+
+          blastn -version > results/blast-version.txt
+          query=research/results/2026-12-28-candidate-followup/samples/k141_5185.fa
+          sha256sum "$query" > results/fasta-sha256.txt
+          /usr/bin/time -v -o results/blast-time.txt blastn -remote -db nt -task megablast -query "$query" -max_target_seqs 50 -outfmt 5 -out results/ncbi-megablast.xml 2>results/blast-stderr.txt
+          python3 - <<'PY'
+          import json,xml.etree.ElementTree as ET
+          root=ET.parse('results/ncbi-megablast.xml').getroot()
+          if root.tag!='BlastOutput':raise SystemExit('Unexpected BLAST document')
+          msgs=[(x.text or '') for x in root.findall('.//Iteration_message')]
+          errors=[x for x in msgs if any(y in x.lower() for y in ['error','failed','limit','sigxcpu'])]
+          hits=root.findall('.//Hit')
+          info={'program':root.findtext('BlastOutput_program'),'version':root.findtext('BlastOutput_version'),'database':root.findtext('BlastOutput_db'),'query_length':root.findtext('BlastOutput_query-len'),'hit_count':len(hits),'messages':msgs,'errors':errors,'scope':'megablast favors highly similar sequences; no species inference from absence of hits'}
+          open('results/result-summary.json','w').write(json.dumps(info,indent=2)+'\n')
+          if errors:raise SystemExit('Remote BLAST reports failure: '+str(errors))
+          PY
+          sha256sum results/* > results/SHA256SUMS.txt
+      - name: Publish results
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets=()
+          for f in results/*; do if test -s "$f"; then assets+=("$f"); fi; done
+          gh release create "candidate-k141-ncbi-megablast-$GITHUB_RUN_ID" --target main --title "Candidate NCBI megablast" --notes "Exploratory highly similar sequence search, no species determination." "${assets[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-k141-ncbi-megablast
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
