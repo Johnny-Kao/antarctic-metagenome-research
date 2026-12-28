@@ -7,3 +7,7 @@ Input: independently checksum-verified full assembly release pilot-wa075-megahit
 Broad-reference test: independently checksum-verify the same contig input, compute its k31 scaled=1000 sketch, and search the GTDB RS226 representative genome k31 sketch database used in the earlier pilot. Locally compute and compare reference file SHA-256 with the previously recorded checksum before analysis. Search for references sharing at least one of the 13 hashes; collect rank, names and containment. A single shared 31-mer or a sketch hit is not a species identification, complete sequence alignment, or sequence-to-organism linkage. No hit does not imply novelty; reference database is incomplete and does not include eukaryotes/viruses. Do not compare unweighted per-query kmer fractions with organism counts.
 
 Record all results, versions and limitations. Cross-sample read mapping, low-complexity check, sequence alignment, sample independence, MAG quality, ANI and phylogeny remain NOT RUN. No new-species claim.
+
+## Execution checkpoint
+
+Triggered [run 52246649317](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52246649317) on commit 96a66fe262769b15c4783f9af30191a092ecef5a. Two independent GitHub-hosted jobs: 12-sample screening and GTDB search. Both were in progress at observation; no result or biological claim yet. Preserve artifacts in GitHub repository after completion; inspect each job outcome, including any failed sample entries. Other bulk indexing continues independently.
