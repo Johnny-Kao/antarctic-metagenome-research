@@ -31,17 +31,17 @@ jobs:
           pending={i:json.loads(pathlib.Path(f'input/window-{i}-rid.json').read_text())['rid'] for i in range(1,6)}
           status={str(i):'WAITING' for i in pending}
           tag='candidate-k141-ncbi-results-'+__import__('os').environ['GITHUB_RUN_ID']
-          last_request=0.0
+          last_request=0.0;last_poll={}
           for cycle in range(90):
               if not pending:break
               for i,rid in list(pending.items()):
-                  wait=12-(time.monotonic()-last_request)
+                  wait=max(12-(time.monotonic()-last_request),65-(time.monotonic()-last_poll.get(i,0)))
                   if wait>0:time.sleep(wait)
                   params=urllib.parse.urlencode({'CMD':'Get','RID':rid,'FORMAT_TYPE':'XML2_S'})
                   try:
                       with urllib.request.urlopen('https://blast.ncbi.nlm.nih.gov/Blast.cgi?'+params,timeout=120) as response:
                           data=response.read()
-                      last_request=time.monotonic()
+                      last_request=time.monotonic();last_poll[i]=last_request
                       text=data.decode('utf-8','replace')
                       if re.search(r'Status\s*=\s*WAITING',text,re.I):
                           print(f'window={i} rid={rid} WAITING',flush=True);continue
@@ -63,7 +63,7 @@ jobs:
                       status[str(i)]=state;del pending[i]
                       print(f'window={i} rid={rid} {state}',flush=True)
                   except Exception as e:
-                      last_request=time.monotonic()
+                      last_request=time.monotonic();last_poll[i]=last_request
                       print(f'window={i} retrieval error={e!r}; will retry',flush=True)
               (out/'status.json').write_text(json.dumps(status,indent=2)+'\n')
           if pending:
