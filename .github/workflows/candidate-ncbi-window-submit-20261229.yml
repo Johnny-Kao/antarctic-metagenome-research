@@ -1,0 +1,53 @@
+name: Submit candidate NCBI window searches
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  submit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Split validated candidate and submit five bounded queries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work results
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          path=pathlib.Path('research/results/2026-12-28-candidate-followup/samples/k141_5185.fa')
+          seq=''.join(path.read_text().splitlines()[1:])
+          assert len(seq)==10003 and hashlib.sha256(seq.encode()).hexdigest()=='91a834171309d73a60294365a706dac01e50121848f4d3e9f606546ec7b69f5d'
+          windows=[(0,2100),(2000,4100),(4000,6100),(6000,8100),(8000,10003)]
+          for i,(start,end) in enumerate(windows,1):
+              s=seq[start:end]
+              pathlib.Path(f'work/window-{i}.fa').write_text(f'>k141_5185_window_{i}_{start+1}_{end}\n{s}\n')
+              pathlib.Path(f'results/window-{i}-input.json').write_text(json.dumps({'window':i,'start_1based':start+1,'end_1based_inclusive':end,'length':len(s),'sequence_sha256':hashlib.sha256(s.encode()).hexdigest(),'program':'blastn','megablast':'on','database_requested':'nt'},indent=2)+'\n')
+          PY
+          gh release create "candidate-k141-ncbi-windows-$GITHUB_RUN_ID" --target main --title "Candidate NCBI window query IDs" --notes "Individual overlapping windows submitted via NCBI Common URL API. RIDs are not results. Closely related-sequence search only." results/*-input.json
+          for i in 1 2 3 4 5; do
+            if test "$i" != 1; then sleep 12; fi
+            date -u +%FT%TZ > "results/window-$i-submitted-at.txt"
+            curl -fsS --connect-timeout 20 --max-time 90 -X POST 'https://blast.ncbi.nlm.nih.gov/Blast.cgi' --data-urlencode 'CMD=Put' --data-urlencode 'PROGRAM=blastn' --data-urlencode 'MEGABLAST=on' --data-urlencode 'DATABASE=nt' --data-urlencode 'HITLIST_SIZE=50' --data-urlencode "QUERY@work/window-$i.fa" -o "results/window-$i-submission.html"
+            python3 - "$i" <<'PY'
+          import json,re,sys,pathlib
+          i=int(sys.argv[1]);s=pathlib.Path(f'results/window-{i}-submission.html').read_text(errors='replace')
+          rid=re.search(r'\bRID\s*=\s*([A-Z0-9-]+)',s)
+          rtoe=re.search(r'\bRTOE\s*=\s*(\d+)',s)
+          if not rid:raise SystemExit('No RID returned for window '+str(i))
+          payload={'window':i,'rid':rid.group(1),'rtoe_seconds':int(rtoe.group(1)) if rtoe else None,'submitted_at_utc':pathlib.Path(f'results/window-{i}-submitted-at.txt').read_text().strip(),'state':'SUBMITTED_NOT_YET_RESULT'}
+          pathlib.Path(f'results/window-{i}-rid.json').write_text(json.dumps(payload,indent=2)+'\n')
+          print(json.dumps(payload))
+          PY
+            gh release upload "candidate-k141-ncbi-windows-$GITHUB_RUN_ID" "results/window-$i-rid.json" "results/window-$i-submitted-at.txt" "results/window-$i-submission.html"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-ncbi-window-submissions
+          path: results/
+          retention-days: 90
