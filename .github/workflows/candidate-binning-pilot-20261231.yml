@@ -1,0 +1,69 @@
+name: Candidate metagenomic binning pilot
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  bin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare and verify assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results bins
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends metabat=2.15-4
+          metabat2 --version > results/metabat-version.txt 2>&1
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir input
+          gzip -t input/final.contigs.fa.gz
+          gzip -dc input/final.contigs.fa.gz > input/contigs.fa
+          actual=$(sha256sum input/contigs.fa | cut -d ' ' -f1)
+          expected=$(cut -d ' ' -f1 input/contigs-sha256.txt)
+          test "$actual" = "$expected"
+          test "$actual" = 57546c966edf3eb76ffb2e4c2fecb824c70079881a3b74de209a75a5882b1f97
+          sha256sum input/contigs.fa > results/input-sha256.txt
+          metabat2 --help > results/metabat-help.txt 2>&1 || true
+      - name: Bin contigs and find target
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/time.txt metabat2 -i input/contigs.fa -o bins/bin -t 4 --seed 20261231 -v > results/metabat.log 2>&1
+          python3 - <<'PY'
+          import glob,json,os,hashlib
+          bins=sorted(glob.glob('bins/*.fa'))
+          found=[];summaries=[]
+          for path in bins:
+              count=0;bases=0;target=False
+              with open(path) as f:
+                  for line in f:
+                      if line.startswith('>'):
+                          count+=1
+                          if line[1:].split()[0]=='k141_5185':target=True
+                      else:bases+=len(line.strip())
+              d=hashlib.sha256(open(path,'rb').read()).hexdigest()
+              summaries.append({'file':os.path.basename(path),'contigs':count,'bases':bases,'sha256':d,'contains_target':target})
+              if target:found.append(os.path.basename(path))
+          result={'sample':'SRR10156263','bin_count':len(bins),'candidate_contig':'k141_5185','candidate_bins':found,'bins':summaries,'note':'Composition-only pilot without depth; bins not yet quality checked; no novel species claim.'}
+          open('results/summary.json','w').write(json.dumps(result,indent=2)+'\n')
+          print(json.dumps({'bin_count':len(bins),'candidate_bins':found},indent=2))
+          if len(found)>1:raise SystemExit('Target found in more than one bin')
+          PY
+          tar -czf results/bins.tar.gz -C bins .
+          sha256sum results/bins.tar.gz results/summary.json > results/SHA256SUMS.txt
+      - name: Preserve results
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "candidate-k141-binning-$GITHUB_RUN_ID" --target main --title "Candidate composition-only binning pilot" --notes "Exploratory bins; not quality checked or species determinations." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-k141-binning-pilot
+          path: results/
+          retention-days: 90
