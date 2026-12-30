@@ -1,0 +1,79 @@
+name: Candidate coverage-informed genome binning
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  bin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore and verify assembly and paired reads
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results bins
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends metabat=2.15-4 minimap2 samtools
+          dpkg-query -W metabat minimap2 samtools > results/tool-versions.txt
+          python3 -c 'import shutil; assert shutil.disk_usage(".").free >= 20000000000, "Insufficient workspace disk"'
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir input
+          gzip -dc input/final.contigs.fa.gz > input/contigs.fa
+          test "$(sha256sum input/contigs.fa | cut -d ' ' -f1)" = 57546c966edf3eb76ffb2e4c2fecb824c70079881a3b74de209a75a5882b1f97
+          gh release download pilot-wa075-fastp-v1 --pattern 'qc_R*.part*' --pattern parts-sha256.txt --pattern filtered-fastq-sha256.txt --dir input
+          (cd input && sha256sum -c parts-sha256.txt)
+          cat input/qc_R1.fastq.gz.part* > input/qc_R1.fastq.gz
+          cat input/qc_R2.fastq.gz.part* > input/qc_R2.fastq.gz
+          (cd input && sha256sum -c filtered-fastq-sha256.txt)
+          gzip -t input/qc_R1.fastq.gz input/qc_R2.fastq.gz
+          cp input/parts-sha256.txt input/filtered-fastq-sha256.txt results/
+      - name: Map paired reads and measure coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/mapping-time.txt bash -o pipefail -c 'minimap2 -ax sr -t 4 input/contigs.fa input/qc_R1.fastq.gz input/qc_R2.fastq.gz 2>results/minimap2.log | samtools sort -@ 2 -o input/mapped.bam -'
+          samtools index input/mapped.bam
+          samtools flagstat input/mapped.bam > results/flagstat.txt
+          jgi_summarize_bam_contig_depths --outputDepth results/depth.tsv input/mapped.bam > results/depth.log 2>&1
+      - name: Bin with depth and locate candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/binning-time.txt metabat2 -i input/contigs.fa -a results/depth.tsv -o bins/bin -t 4 --seed 20261231 -v > results/metabat.log 2>&1
+          python3 - <<'PY'
+          import glob,json,os,hashlib
+          bins=sorted(glob.glob('bins/*.fa'));summaries=[];found=[]
+          for path in bins:
+              count=bases=0;target=False
+              with open(path) as f:
+                  for line in f:
+                      if line.startswith('>'):
+                          count+=1;target |= line[1:].split()[0]=='k141_5185'
+                      else:bases+=len(line.strip())
+              s={'file':os.path.basename(path),'contigs':count,'bases':bases,'sha256':hashlib.sha256(open(path,'rb').read()).hexdigest(),'contains_target':target}
+              summaries.append(s)
+              if target:found.append(os.path.basename(path))
+          if len(found)>1:raise SystemExit('Target in multiple bins')
+          out={'sample':'SRR10156263','bin_count':len(bins),'candidate_bins':found,'bins':summaries,'limitations':'Unvalidated bins; no CheckM2, independent validation or species inference'}
+          open('results/summary.json','w').write(json.dumps(out,indent=2)+'\n')
+          print(json.dumps({'bin_count':len(bins),'candidate_bins':found},indent=2))
+          PY
+          tar -czf results/bins.tar.gz -C bins .
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+      - name: Preserve outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "candidate-k141-coverage-binning-$GITHUB_RUN_ID" --target main --title "Coverage-informed candidate binning" --notes "Unvalidated MAG bins; no species determination." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-coverage-binning
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
