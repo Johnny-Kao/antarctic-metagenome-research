@@ -1,0 +1,106 @@
+name: CheckM2 four coverage bins and candidate proteins
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      IMAGE: quay.io/biocontainers/checkm2:1.1.0--pyh7e72e81_1
+    steps:
+      - name: Prepare verified input and reference database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/genomes work/db work/results
+          df -h .
+          free -h
+          gh release download candidate-k141-coverage-binning-52787352759 --pattern bins.tar.gz --pattern SHA256SUMS.txt --dir work
+          python3 - <<'PY'
+          import hashlib,pathlib
+          lines=pathlib.Path('work/SHA256SUMS.txt').read_text().splitlines()
+          matches=[x.split()[0] for x in lines if x.split()[-1]=='results/bins.tar.gz']
+          if len(matches)!=1:raise SystemExit('Bin checksum not found')
+          if hashlib.sha256(pathlib.Path('work/bins.tar.gz').read_bytes()).hexdigest()!=matches[0]:raise SystemExit('Bin checksum mismatch')
+          PY
+          tar -xzf work/bins.tar.gz -C work/genomes
+          test "$(find work/genomes -maxdepth 1 -type f -name '*.fa' | wc -l)" -eq 4
+          sha256sum work/genomes/*.fa > work/results/input-sha256.txt
+          curl -fL --retry 6 --retry-all-errors --retry-delay 3 --connect-timeout 30 -o work/checkm2-database.tar.gz https://zenodo.org/api/records/14897628/files/checkm2_database.tar.gz/content
+          printf '%s\n' '07c10655620843b517d0df0c160d911f  work/checkm2-database.tar.gz' | md5sum -c
+          sha256sum work/checkm2-database.tar.gz > work/results/database-sha256.txt
+          tar -xzf work/checkm2-database.tar.gz -C work/db
+          dbfile=$(python3 -c 'from pathlib import Path; xs=list(Path("work/db").rglob("uniref100.KO.1.dmnd")); assert len(xs)==1, xs; print(xs[0].relative_to("work"))')
+          printf '%s\n' "$dbfile" > work/db-path.txt
+      - name: Record software and run bundled controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" --format '{{json .RepoDigests}}' > work/results/image-digests.json
+          docker run --rm --entrypoint checkm2 "$IMAGE" --version 2>&1 | tee work/results/checkm2-version.txt
+          docker run --rm --entrypoint diamond "$IMAGE" version 2>&1 | tee work/results/diamond-version.txt
+          python3 -c 'from pathlib import Path; assert "2.1.11" in Path("work/results/diamond-version.txt").read_text(), "Reference DB explicitly specifies DIAMOND 2.1.11"'
+          dbfile=$(<work/db-path.txt)
+          docker run --rm --memory 6g --cpus 2 -v "$GITHUB_WORKSPACE/work:/work" --workdir /work --entrypoint checkm2 "$IMAGE" testrun --threads 2 --lowmem --database_path "/work/$dbfile" 2>&1 | tee work/results/testrun.log
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path("work/results/testrun.log").read_text()
+          expected={"TEST1":(100.0,0.76),"TEST2":(98.96,0.21),"TEST3":(98.77,0.50)}
+          for name,(comp,cont) in expected.items():
+              m=re.search(r"(?m)^\s*"+name+r"\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)",s)
+              if not m:
+                  raise SystemExit(f"Missing test control {name}")
+              if abs(float(m.group(1))-comp)>3 or abs(float(m.group(2))-cont)>3:
+                  raise SystemExit(f"Test control outside predefined tolerance: {name} {m.groups()}")
+          print("All three test controls within 3 percentage points of official reported expectations.")
+          PY
+      - name: Evaluate six selected MAGs
+        shell: bash
+        run: |
+          set -euo pipefail
+          dbfile=$(<work/db-path.txt)
+          docker run --rm --memory 6g --cpus 2 -v "$GITHUB_WORKSPACE/work:/work" --workdir /work --entrypoint checkm2 "$IMAGE" predict --threads 2 --lowmem --input /work/genomes --extension fa --output-directory /work/output --database_path "/work/$dbfile"
+          python3 - <<'PY'
+          import csv, math, shutil
+          from pathlib import Path
+          p=Path("work/output/quality_report.tsv")
+          with p.open() as f:
+              rows=list(csv.DictReader(f, delimiter="\t"))
+          if len(rows)!=4 or len({r["Name"] for r in rows})!=4:
+              raise SystemExit("Expected four distinct bin results")
+          for r in rows:
+              for col in ("Completeness", "Contamination"):
+                  n=float(r[col])
+                  if not math.isfinite(n) or not 0<=n<=100:
+                      raise SystemExit(f"Invalid {col} for {r['Name']}: {n}")
+          shutil.copy2(p, "work/results/quality_report.tsv")
+          shutil.copy2("work/output/checkm2.log", "work/results/checkm2.log")
+          print(f"Validated report structure for {len(rows)} genomes.")
+          PY
+      - name: Predict candidate proteins and compare to CheckM2 protein database
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp research/results/2026-12-28-candidate-followup/samples/k141_5185.fa work/candidate.fa
+          docker run --rm --memory 6g --cpus 2 -v "$GITHUB_WORKSPACE/work:/work" --workdir /work --entrypoint prodigal "$IMAGE" -i /work/candidate.fa -a /work/results/candidate.faa -d /work/results/candidate-genes.fna -o /work/results/candidate-genes.gbk -p meta 2>work/results/prodigal.log
+          dbfile=$(<work/db-path.txt)
+          docker run --rm --memory 6g --cpus 2 -v "$GITHUB_WORKSPACE/work:/work" --workdir /work --entrypoint diamond "$IMAGE" blastp --db "/work/$dbfile" --query /work/results/candidate.faa --out /work/results/candidate-protein-hits.tsv --outfmt 6 qseqid sseqid pident length evalue bitscore --max-target-seqs 5 --evalue 1e-5 --threads 2
+          printf '%s\n' 'CheckM2 protein reference is not a comprehensive taxonomic database. Hits are not species identifications. Viral and plasmid origin remain untested.' > work/results/candidate-limitations.txt
+      - name: Preserve pilot results
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "candidate-k141-checkm2-$GITHUB_RUN_ID" work/results/* --target main --title "Coverage bins CheckM2 and candidate proteins" --notes "Four bins do not contain k141_5185. Candidate protein matches are exploratory and not species identifications."
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-checkm2-proteins
+          path: work/results/
+          if-no-files-found: warn
+          retention-days: 90
