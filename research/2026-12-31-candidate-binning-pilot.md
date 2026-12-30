@@ -13,3 +13,9 @@ Publish all produced bins and summary as durable GitHub release, no hidden exclu
 Independently screen all 32 contigs >=10,000 bp in the verified WA.075 assembly against 20 additional published per-run k31 scaled=1000 sketches, excluding source and prior comparison runs. Select the 20 smallest eligible assets for this bounded pilot; this is biased and not representative and does not cover all 355 indices. Verify individual sketch hashes, preserve all counts and explicit per-run errors. Shared k-mers are leads, not whole sequence or species. One sample's long contigs do not explore all data. Future wider discovery must consider other samples' assemblies and unassembled reads.
 
 First binning run 52786496890 failed before analysis because Ubuntu MetaBAT2 rejects --version. Workflow fixed to read dpkg version and restarted as 52786860030; inspect actual results before claims.
+
+## Execution and result checkpoint
+
+[Composition-only binning 52786860030](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52786860030) succeeded after correcting an unsupported --version argument. Five bins were produced, but contig k141_5185 was not assigned to any bin. [Published bins and diagnostics](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/candidate-k141-binning-52786860030). No depth covariates or bin quality analysis were used; no bin assignment does not demonstrate absence, or that the sequence is not part of a novel genome. Next test coverage-informed binning and alternative mobile/viral origin, not a biological negative.
+
+[20-sample 32-contig screening 52787018002](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52787018002) triggered and was still preparing inputs at last check. Sample selection is biased by signature size, 20 is not 355, and failures must be audited.
