@@ -7,3 +7,9 @@ Inputs: GitHub release pilot-wa075-megahit-monitor-v1 final.contigs.fa.gz, compa
 Method: MetaBAT2 v2.15, default minimum contig size 2500 bp, without per-contig coverage data (composition only), on the entire assembly with fixed random seed and record full command, versions, resource use, bin checksums and whether candidate was assigned. This choice is a rapid preliminary test, not a replacement for coverage-informed binning. No bin assignment is not biological absence. Candidate bin alone is not a species or a validated MAG. No depth covariates, CheckM2, contamination/chimerism checks, reference classification, ANI, independent reads verification or phylogeny have yet been performed. Next if a candidate bin exists: quality estimation, coverage and read support, reference screening. A no-bin result should trigger coverage-informed or other binning/alternative viral and plasmid analyses, not conclude candidate is uninteresting.
 
 Publish all produced bins and summary as durable GitHub release, no hidden exclusions; keep failed diagnostics.
+
+## Broader index screen
+
+Independently screen all 32 contigs >=10,000 bp in the verified WA.075 assembly against 20 additional published per-run k31 scaled=1000 sketches, excluding source and prior comparison runs. Select the 20 smallest eligible assets for this bounded pilot; this is biased and not representative and does not cover all 355 indices. Verify individual sketch hashes, preserve all counts and explicit per-run errors. Shared k-mers are leads, not whole sequence or species. One sample's long contigs do not explore all data. Future wider discovery must consider other samples' assemblies and unassembled reads.
+
+First binning run 52786496890 failed before analysis because Ubuntu MetaBAT2 rejects --version. Workflow fixed to read dpkg version and restarted as 52786860030; inspect actual results before claims.
