@@ -12,6 +12,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       IMAGE: quay.io/biocontainers/checkm2:1.1.0--pyh7e72e81_1
     steps:
+      - uses: actions/checkout@v4
       - name: Prepare verified input and reference database
         shell: bash
         run: |
