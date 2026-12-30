@@ -1,0 +1,71 @@
+name: Bin three versus Song genome ANI
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore and verify input genomes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input bins results
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fastani=1.33-3
+          dpkg-query -W fastani > results/software.txt
+          gh release download candidate-k141-coverage-binning-52787352759 --pattern bins.tar.gz --pattern SHA256SUMS.txt --pattern summary.json --dir input
+          python3 - <<'PY'
+          import hashlib,json,pathlib
+          lines=pathlib.Path('input/SHA256SUMS.txt').read_text().splitlines()
+          want=[x.split()[0] for x in lines if x.split()[-1]=='results/bins.tar.gz']
+          if len(want)!=1 or hashlib.sha256(pathlib.Path('input/bins.tar.gz').read_bytes()).hexdigest()!=want[0]:raise SystemExit('Bad bin archive checksum')
+          d=json.load(open('input/summary.json'));b=[x for x in d['bins'] if x['file']=='bin.3.fa']
+          if len(b)!=1 or b[0]['contains_target']:raise SystemExit('Wrong bin')
+          pathlib.Path('input/expected-bin3.txt').write_text(b[0]['sha256'])
+          PY
+          tar -xzf input/bins.tar.gz -C bins
+          printf '%s  %s\n' "$(cat input/expected-bin3.txt)" bins/bin.3.fa | sha256sum -c
+          gh release download source-dsmdao-v1 --pattern dereplicated_genomes_50_10.tar.gz --dir input
+          printf '%s\n' '6d2f8c8ddbcea87bc9a9664f848f986578fc6e8ca259af24178e26992dd89278  input/dereplicated_genomes_50_10.tar.gz' | sha256sum -c
+          tar -xzf input/dereplicated_genomes_50_10.tar.gz -C input dereplicated_genomes_50_10/SRR10156263_bin_1.fasta dereplicated_genomes_50_10/SRR10156271_bin_2.fasta
+          sha256sum bins/bin.3.fa input/dereplicated_genomes_50_10/*.fasta > results/input-sha256.tsv
+      - name: Compare in both directions
+        shell: bash
+        run: |
+          set -euo pipefail
+          for ref in SRR10156263_bin_1 SRR10156271_bin_2; do
+            fastANI -q bins/bin.3.fa -r "input/dereplicated_genomes_50_10/$ref.fasta" -o "results/bin3-to-$ref.tsv" -t 2
+            fastANI -q "input/dereplicated_genomes_50_10/$ref.fasta" -r bins/bin.3.fa -o "results/$ref-to-bin3.tsv" -t 2
+          done
+          python3 - <<'PY'
+          import glob,json,pathlib
+          out={}
+          for p in glob.glob('results/*.tsv'):
+              if pathlib.Path(p).name=='input-sha256.tsv':continue
+              rows=[x.split('\t') for x in pathlib.Path(p).read_text().splitlines() if x.strip()]
+              if len(rows)>1 or any(len(x)<5 for x in rows):raise SystemExit('Unexpected FastANI output')
+              out[pathlib.Path(p).name]=({'ani_percent':float(rows[0][2]),'mapped_fragments':int(rows[0][3]),'total_query_fragments':int(rows[0][4]),'query_mapped_fraction':int(rows[0][3])/int(rows[0][4]) if int(rows[0][4]) else None} if rows else {'state':'NO_OUTPUT_INCONCLUSIVE'})
+          pathlib.Path('results/summary.json').write_text(json.dumps(out,indent=2)+'\n')
+          print(json.dumps(out,indent=2))
+          PY
+      - name: Publish data
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=()
+          for f in results/*; do test ! -s "$f" || files+=("$f"); done
+          gh release create "candidate-bin3-song-ani-$GITHUB_RUN_ID" --target main --title "Bin 3 and Song MAG ANI" --notes "FastANI aligned fragments and fractions; this bin excludes candidate k141_5185." "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bin3-song-ani
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
