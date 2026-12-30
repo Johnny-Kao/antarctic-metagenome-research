@@ -10,3 +10,8 @@ Bin.3: restore bin archive and verify checksum and CheckM2 bin identity against 
 ## Execution checkpoint
 
 Started [run 52844410038](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52844410038), workflow commit 4003418a582bb9c8b0fab07c529feb866ad687b4. Two jobs run independently; no findings are assumed until files and logs are inspected. A similar depth profile alone is not genome membership; sketch containment is not genome-wide ANI. The four input depth tables include two runs from the same BioSample. Preserve all results and unresolved alternatives.
+
+
+## Preliminary depth ranking and recovery
+
+Depth ranking run 52844410038 computed successfully on 1,890 contigs of at least 2,500 bp; top five are k141_384513 (4,523 bp), k141_261116 (4,634 bp), k141_271323 (5,333 bp), k141_183 (4,246 bp), k141_78524 (3,937 bp). Ranked on dispersion of relative log-depth across four runs including two that share one BioSample. This is a heuristic, not evidence of shared genome; small independent sample count and mapping bias severely limit discrimination. Do not form a bin based on ranking alone. The job failed after calculation on release creation HTTP 500; exact result artifact 18278303586 is saved; recovery run 52844540910 republishes it, no recomputation. Bin.3 reference comparison is still in progress at observation; do not treat as a result.
