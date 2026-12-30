@@ -1,0 +1,80 @@
+name: Retrieve candidate NCBI WGS windows
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  retrieve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 130
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download saved NCBI request IDs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          gh release download candidate-k141-ncbi-wgs-windows-52849890570 --pattern '*-rid.json' --pattern '*-input.json' --dir input
+          cp input/* results/
+          printf '%s\n' 'NCBI query submission IDs, parameters and boundaries. Results are partial until every window succeeds.' > results/LIMITATIONS.txt
+          gh release create "candidate-k141-ncbi-wgs-results-$GITHUB_RUN_ID" --target main --title "Candidate NCBI window results" --notes "Five fragment searches, not a species determination; missing/failed windows remain unknown." results/*
+      - name: Poll and persist each completed result
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,pathlib,re,subprocess,time,urllib.parse,urllib.request,xml.etree.ElementTree as ET
+          out=pathlib.Path('results')
+          pending={i:json.loads(pathlib.Path(f'input/window-{i}-rid.json').read_text())['rid'] for i in range(1,6)}
+          status={str(i):'WAITING' for i in pending}
+          tag='candidate-k141-ncbi-wgs-results-'+__import__('os').environ['GITHUB_RUN_ID']
+          last_request=0.0;last_poll={}
+          for cycle in range(90):
+              if not pending:break
+              for i,rid in list(pending.items()):
+                  wait=max(12-(time.monotonic()-last_request),65-(time.monotonic()-last_poll.get(i,0)))
+                  if wait>0:time.sleep(wait)
+                  params=urllib.parse.urlencode({'CMD':'Get','RID':rid,'FORMAT_TYPE':'XML2_S'})
+                  try:
+                      with urllib.request.urlopen('https://blast.ncbi.nlm.nih.gov/Blast.cgi?'+params,timeout=120) as response:
+                          data=response.read()
+                      last_request=time.monotonic();last_poll[i]=last_request
+                      text=data.decode('utf-8','replace')
+                      if re.search(r'Status\s*=\s*WAITING',text,re.I):
+                          print(f'window={i} rid={rid} WAITING',flush=True);continue
+                      if re.search(r'Status\s*=\s*(FAILED|UNKNOWN)',text,re.I):
+                          state='REMOTE_ERROR'
+                      else:
+                          try:
+                              root=ET.fromstring(data)
+                              errors=[(e.text or '') for e in root.iter() if e.tag.split('}')[-1].lower() in ('message','error') and any(k in (e.text or '').lower() for k in ('error','failed','limit','sigxcpu'))]
+                              if errors:state='REMOTE_ERROR'
+                              elif root.tag.split('}')[-1] in ('BlastXML2','BlastOutput2','BlastOutput'):state='COMPLETE'
+                              else:state='UNEXPECTED_RESPONSE'
+                          except ET.ParseError:
+                              state='UNEXPECTED_RESPONSE'
+                      p=out/f'window-{i}-response.xml'
+                      p.write_bytes(data)
+                      (out/f'window-{i}-outcome.json').write_text(json.dumps({'window':i,'rid':rid,'state':state,'scope':'single overlapping window; no species conclusion'},indent=2)+'\n')
+                      subprocess.run(['gh','release','upload',tag,str(p),str(out/f'window-{i}-outcome.json')],check=True,timeout=120)
+                      status[str(i)]=state;del pending[i]
+                      print(f'window={i} rid={rid} {state}',flush=True)
+                  except Exception as e:
+                      last_request=time.monotonic();last_poll[i]=last_request
+                      print(f'window={i} retrieval error={e!r}; will retry',flush=True)
+              (out/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+          if pending:
+              print('Polling window ended with unresolved RIDs:',pending,flush=True)
+          (out/'status.json').write_text(json.dumps(status,indent=2)+'\n')
+          subprocess.run(['gh','release','upload',tag,str(out/'status.json')],check=True,timeout=120)
+          if pending or any(s!='COMPLETE' for s in status.values()):raise SystemExit('Partial/failed remote results; inspect saved outcomes')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-ncbi-wgs-window-results
+          path: results/
+          retention-days: 90
