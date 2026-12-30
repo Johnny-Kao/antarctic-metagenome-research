@@ -18,3 +18,10 @@ Depth ranking run 52844410038 computed successfully on 1,890 contigs of at least
 
 
 Recovery [52844540910](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52844540910) completed successfully; exact full ranking and summary durably published as [candidate-k141-depth-ranking-recovered-52844410038](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/candidate-k141-depth-ranking-recovered-52844410038). Bin.3 job remains in progress; no reference comparison conclusion yet.
+
+
+## External evidence and sequence-level follow-up
+
+The sourmash k31 comparison completed: bin.3 shares ~74.35% of its sampled hashes with Song SRR10156263_bin_1 and ~70.52% with SRR10156271_bin_2; source mapping verified by reference-description.txt and signature MD5. This is sketch query containment, not 74% genome identity, and bin.3 originates in the same sample as the strongest Song bin. GTDB comparison has one low-containment hit. To test whether bin.3 represents rediscovery, compare its verified FASTA directly in both directions with the two matching Song MAG FASTAs using FastANI 1.33, record mapped and total fragments, source checksums, parameters and explicitly report no-output as inconclusive. Original Song archive checksum 6d2f8c8ddbcea87bc9a9664f848f986578fc6e8ca259af24178e26992dd89278. Similarity in aligned fragments plus coverage and contamination checks, and broader references, not any single threshold, are needed for taxonomy.
+
+External cross-check: NCBI states WGS assemblies are in a separate WGS search database (https://www.ncbi.nlm.nih.gov/genbank/wgs/); previous five no-hit windows used core_nt, not WGS, and megablast is close-homology oriented. geNomad combines marker profiles and a classifier for viruses and plasmids (https://www.nature.com/articles/s41587-023-01953-y); a score is not proof and this alternative origin is untested. Paired-read links and assembly graph can supplement depth similarity (https://doi.org/10.1186/s12859-021-04284-4), but repeats, contaminations, mobile DNA and shared BioSample remain confounders. Thus target and bin.3 remain separate and neither is an established new species.
