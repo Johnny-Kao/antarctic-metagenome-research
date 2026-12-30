@@ -19,7 +19,7 @@ jobs:
           mkdir -p input results bins
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends metabat=2.15-4
-          metabat2 --version > results/metabat-version.txt 2>&1
+          dpkg-query -W metabat > results/metabat-version.txt
           gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir input
           gzip -t input/final.contigs.fa.gz
           gzip -dc input/final.contigs.fa.gz > input/contigs.fa
