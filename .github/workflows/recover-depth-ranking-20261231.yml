@@ -1,0 +1,36 @@
+name: Preserve existing depth ranking artifact
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  save:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download completed ranking artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: candidate-depth-ranking
+          run-id: 52844410038
+          github-token: ${{ github.token }}
+          path: results
+      - name: Verify structure and preserve exact output
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s results/ranking.tsv
+          test -s results/summary.json
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+          gh release view candidate-k141-depth-ranking-recovered-52844410038 >/dev/null 2>&1 && { echo 'Release already exists, inspect'; exit 1; }
+          gh release create candidate-k141-depth-ranking-recovered-52844410038 --target main --title "Recovered candidate depth ranking" --notes "Exact artifact recovered after initial GitHub HTTP 500. Ranking does not establish common genome." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recovered-depth-ranking
+          path: results/
+          retention-days: 90
