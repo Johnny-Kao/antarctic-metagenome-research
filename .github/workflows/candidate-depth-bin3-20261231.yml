@@ -1,0 +1,135 @@
+name: Compare candidate depth and bin three references
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify existing depth tables
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          for pair in 'SRR10156263:candidate-k141-coverage-binning-52787352759' 'SRR10912851:candidate-full-assembly-depth-SRR10912851-52795362347' 'SRR10912829:candidate-full-assembly-depth-SRR10912829-52795362347' 'ERR5545376:candidate-full-assembly-depth-ERR5545376-52795362347'; do
+            run="${pair%%:*}"; tag="${pair#*:}"
+            mkdir -p "input/$run"
+            gh release download "$tag" --pattern depth.tsv --pattern SHA256SUMS.txt --dir "input/$run"
+          done
+          python3 - <<'PY'
+          import hashlib,pathlib
+          for p in pathlib.Path('input').glob('*/depth.tsv'):
+              manifest=(p.parent/'SHA256SUMS.txt').read_text().splitlines()
+              expected=[x.split()[0] for x in manifest if x.split()[-1]=='results/depth.tsv']
+              if len(expected)!=1 or hashlib.sha256(p.read_bytes()).hexdigest()!=expected[0]:raise SystemExit(f'Checksum mismatch {p}')
+          PY
+      - name: Rank similar depth profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import csv,json,math
+          runs=['SRR10156263','SRR10912851','SRR10912829','ERR5545376']; tables=[]
+          for run in runs:
+              with open(f'input/{run}/depth.tsv') as f:
+                  reader=csv.DictReader(f,delimiter='\t')
+                  if not {'contigName','contigLen','totalAvgDepth'}<=set(reader.fieldnames):raise SystemExit(f'Unexpected header {run} {reader.fieldnames}')
+                  d={}
+                  for r in reader:
+                      name=r['contigName'];length=int(r['contigLen']);depth=float(r['totalAvgDepth'])
+                      if name in d or not math.isfinite(depth) or depth<0:raise SystemExit('Invalid depth')
+                      d[name]=(length,depth)
+                  tables.append(d)
+          target='k141_5185'
+          if any(target not in t or t[target][0]!=10003 for t in tables):raise SystemExit('Missing target depth')
+          target_depths=[t[target][1] for t in tables]
+          if any(x<=0 for x in target_depths):raise SystemExit('Zero target depth; ranking not valid')
+          names=set.intersection(*(set(t) for t in tables));rank=[]
+          for n in names:
+              if n==target:continue
+              lens=[t[n][0] for t in tables]
+              if len(set(lens))!=1:raise SystemExit('Contig length mismatch')
+              if lens[0]<2500:continue
+              depths=[t[n][1] for t in tables]
+              logs=[math.log((a+0.1)/(b+0.1)) for a,b in zip(depths,target_depths)]
+              center=sum(logs)/len(logs)
+              distance=math.sqrt(sum((x-center)**2 for x in logs)/len(logs))
+              rank.append((distance,n,lens[0],*depths))
+          rank.sort()
+          with open('results/ranking.tsv','w',newline='') as f:
+              w=csv.writer(f,delimiter='\t');w.writerow(['profile_distance','contig','length_bp',*runs]);w.writerows(rank)
+          out={'runs':runs,'target_depths':target_depths,'eligible_contigs':len(rank),'pseudocount':0.1,'distance':'standard deviation of log relative depths','caveat':'exploratory, two runs share a BioSample, depth similarity is not same-genome proof'}
+          open('results/summary.json','w').write(json.dumps(out,indent=2)+'\n')
+          print(json.dumps(out,indent=2));print('top five',rank[:5])
+          PY
+      - name: Preserve coverage results
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "candidate-k141-depth-ranking-$GITHUB_RUN_ID" --target main --title "Exploratory candidate depth ranking" --notes "Depth similarity alone does not demonstrate shared genome." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-depth-ranking
+          path: results/
+          retention-days: 90
+  bin3:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare reference sketches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results bins
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download candidate-k141-coverage-binning-52787352759 --pattern bins.tar.gz --pattern SHA256SUMS.txt --pattern summary.json --dir input
+          gh release download broad-song-186-sketches-20261226 --pattern song-186-reference.zip --pattern reference-sha256.txt --dir input
+          python3 - <<'PY'
+          import hashlib,pathlib,json
+          def sha(p):return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          sums=pathlib.Path('input/SHA256SUMS.txt').read_text().splitlines()
+          expected=[s.split()[0] for s in sums if s.split()[-1]=='results/bins.tar.gz']
+          if len(expected)!=1 or sha('input/bins.tar.gz')!=expected[0]:raise SystemExit('Bin archive checksum mismatch')
+          if sha('input/song-186-reference.zip')!=pathlib.Path('input/reference-sha256.txt').read_text().split()[0]:raise SystemExit('Song ref checksum mismatch')
+          d=json.load(open('input/summary.json'));x=[b for b in d['bins'] if b['file']=='bin.3.fa']
+          if len(x)!=1 or x[0]['contains_target']:raise SystemExit('Unexpected bin 3 identity')
+          pathlib.Path('results/bin3-expected-sha.txt').write_text(x[0]['sha256']+'\n')
+          PY
+          tar -xzf input/bins.tar.gz -C bins
+          printf '%s  %s\n' "$(cat results/bin3-expected-sha.txt)" bins/bin.3.fa | sha256sum -c
+          curl -fL --retry 4 --retry-all-errors --connect-timeout 30 --max-time 3600 -o input/gtdb.zip 'https://farm.cse.ucdavis.edu/~ctbrown/sourmash-db.new/gtdb-rs226/gtdb-reps-rs226-k31.dna.zip'
+          expected=$(cut -d ' ' -f1 research/results/2026-12-28-gtdb-pilot/reference-local-sha256.txt)
+          printf '%s  %s\n' "$expected" input/gtdb.zip | sha256sum -c
+          sha256sum input/gtdb.zip input/song-186-reference.zip bins/bin.3.fa > results/input-sha256.txt
+      - name: Compare bin sketch with known references
+        shell: bash
+        run: |
+          set -euo pipefail
+          sourmash --version > results/sourmash-version.txt 2>&1
+          sourmash sketch dna -p k=31,scaled=1000 -o results/bin3.sig bins/bin.3.fa
+          /usr/bin/time -v -o results/song-time.txt sourmash search results/bin3.sig input/song-186-reference.zip -k 31 --containment --threshold 0.05 -o results/song-hits.csv > results/song.log 2>&1
+          /usr/bin/time -v -o results/gtdb-time.txt sourmash search results/bin3.sig input/gtdb.zip -k 31 --containment --threshold 0.05 -o results/gtdb-hits.csv > results/gtdb.log 2>&1
+          printf '%s\n' 'Sketch containment only; no ANI or species identity. No-hit is not proof of novelty. bin.3 does not contain k141_5185.' > results/LIMITATIONS.txt
+      - name: Preserve reference results
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=()
+          for f in results/*; do test ! -s "$f" || files+=("$f"); done
+          gh release create "candidate-bin3-reference-$GITHUB_RUN_ID" --target main --title "Bin 3 reference sketch comparison" --notes "Preliminary reference sketch similarity; not species identification." "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bin3-reference-comparison
+          path: results/
+          retention-days: 90
