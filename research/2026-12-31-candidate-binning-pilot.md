@@ -40,3 +40,12 @@ For related fragments, restore independently verified normalized SRA and map all
 ### Follow-up execution
 
 [CheckM2 and candidate proteins run 52795266113](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52795266113) started and was preparing inputs/reference at observation. [Three-run whole-assembly coverage 52795362347](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52795362347) started; three jobs were preparing tools/assembly at observation. No results established. Two SRR runs share one BioSample, coverage correlation remains uncomputed, and the four bins assessed do not contain the target sequence. Inspect all job outcomes and retain artifact outputs before drawing conclusions.
+
+
+## Candidate proteins and cross-sample depth results
+
+[CheckM2 and proteins 52795266113](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52795266113) succeeded; output release candidate-k141-checkm2-52795266113. Four coverage bins, none containing k141_5185, have CheckM2 estimated completeness/contamination respectively bin.1 5.83%/0.08%, bin.2 54.03%/20.7%, bin.3 67.04%/0.26%, bin.4 22.28%/1.24%. These are computational estimates, not validation, and do not establish taxonomic novelty. Bin.3 meets preregistered medium screening thresholds but needs further checks.
+
+Prodigal predicted coding sequences in k141_5185; three predicted proteins had hits within the CheckM2 UniRef/KO reference under evalue 1e-5. The best reported identities were ~48% for gene 2, ~38% for gene 5, and ~28% for gene 10, with different alignment lengths, not whole-contig identity. Protein sequence matches are not species identification, and this limited reference does not establish the organism, function or origin. In particular, the Prodigal model name in the output is a gene prediction model, not organism classification.
+
+[Whole-assembly cross-sample coverage 52795362347](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52795362347) succeeded in three runs and saved per-contig depth to releases candidate-full-assembly-depth-RUN-52795362347. Two SRR runs share one BioSample. Depth similarity/correlation, compatible-sequence grouping, independent read validation, reference novelty and ANI remain NOT RUN. Raw depth alone is not a genome reconstruction.
