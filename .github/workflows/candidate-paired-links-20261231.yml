@@ -1,0 +1,77 @@
+name: Candidate paired read links
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+jobs:
+  paired_links:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore and verify assembly and paired reads
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results bins
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends metabat=2.15-4 minimap2 samtools
+          dpkg-query -W metabat minimap2 samtools > results/tool-versions.txt
+          python3 -c 'import shutil; assert shutil.disk_usage(".").free >= 20000000000, "Insufficient workspace disk"'
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir input
+          gzip -dc input/final.contigs.fa.gz > input/contigs.fa
+          test "$(sha256sum input/contigs.fa | cut -d ' ' -f1)" = 57546c966edf3eb76ffb2e4c2fecb824c70079881a3b74de209a75a5882b1f97
+          gh release download pilot-wa075-fastp-v1 --pattern 'qc_R*.part*' --pattern parts-sha256.txt --pattern filtered-fastq-sha256.txt --dir input
+          (cd input && sha256sum -c parts-sha256.txt)
+          cat input/qc_R1.fastq.gz.part* > input/qc_R1.fastq.gz
+          cat input/qc_R2.fastq.gz.part* > input/qc_R2.fastq.gz
+          (cd input && sha256sum -c filtered-fastq-sha256.txt)
+          gzip -t input/qc_R1.fastq.gz input/qc_R2.fastq.gz
+          cp input/parts-sha256.txt input/filtered-fastq-sha256.txt results/
+      - name: Map and count high-confidence primary paired links
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/time -v -o results/mapping-time.txt bash -o pipefail -c 'minimap2 -ax sr -t 4 input/contigs.fa input/qc_R1.fastq.gz input/qc_R2.fastq.gz 2>results/minimap2.log | samtools view -@ 2 -b -f 1 -F 2308 -q 20 - | samtools sort -n -@ 2 -o input/name-sorted.bam -'
+          samtools view input/name-sorted.bam | python3 -c 'import sys,itertools,collections,json,csv
+          target="k141_5185"
+          ranks=["k141_384513","k141_261116","k141_271323","k141_183","k141_78524"]
+          edges=collections.Counter()
+          counts=collections.Counter()
+          for q,group in itertools.groupby(sys.stdin,key=lambda line:line.split("\t",1)[0]):
+              entries=[line.rstrip("\n").split("\t") for line in group]
+              if len(entries)!=2: continue
+              a,b=entries
+              fa,fb=int(a[1]),int(b[1])
+              if not ((fa&64 and fb&128) or (fa&128 and fb&64)):continue
+              ca,cb=a[2],b[2]
+              if target not in (ca,cb):continue
+              counts["pairs_with_target"]+=1
+              if ca!=cb:
+                  other=cb if ca==target else ca
+                  edges[other]+=1
+              else:counts["pairs_with_both_on_target"]+=1
+          with open("results/target-links.tsv","w",newline="") as f:
+              w=csv.writer(f,delimiter="\t");w.writerow(["other_contig","paired_links","depth_ranked"])
+              for contig,n in edges.most_common():w.writerow([contig,n,int(contig in ranks)])
+          summary={"pairs_with_target":counts["pairs_with_target"],"pairs_with_both_on_target":counts["pairs_with_both_on_target"],"other_contigs_with_links":len(edges),"ranked_contig_links":{c:edges[c] for c in ranks},"filter":"both records primary mapped, MAPQ>=20, one read1 and one read2; each pair counted once","limitations":"same library; filtering can miss true links and crossmapping/contamination can generate false links; no species or independent verification"}
+          open("results/summary.json","w").write(json.dumps(summary,indent=2)+"\n");print(json.dumps(summary,indent=2))'
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+      - name: Save paired-read evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=()
+          for f in results/*; do test ! -s "$f" || files+=("$f"); done
+          gh release create "candidate-paired-links-$GITHUB_RUN_ID" --target main --title "Candidate paired read links" --notes "Exploratory same-sample linkage; not a novel species claim." "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-paired-links
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
