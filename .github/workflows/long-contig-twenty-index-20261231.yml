@@ -1,0 +1,96 @@
+name: Broader cross-sample contig screening
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare verified assembly and index inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir input
+          gzip -dc input/final.contigs.fa.gz > input/contigs.fa
+          test "$(sha256sum input/contigs.fa | cut -d ' ' -f1)" = 57546c966edf3eb76ffb2e4c2fecb824c70079881a3b74de209a75a5882b1f97
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > input/releases.json
+      - name: Compare 32 long contigs against 20 additional indices
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import csv,hashlib,json,pathlib,re,subprocess
+          from sourmash import MinHash,load_file_as_signatures
+          excluded={'ERR5545376','SRR22098112','ERR14025320','SRR10156263'}
+          with open('research/results/2026-12-28-candidate-followup/samples/screened-runs.tsv') as f:
+              excluded.update(r['run'] for r in csv.DictReader(f,delimiter='\t'))
+          rows=[]
+          for page in json.load(open('input/releases.json')):
+              for rel in page:
+                  m=re.fullmatch(r'broad-sketch-((?:SRR|ERR)[0-9]+)-v1',rel['tag_name'])
+                  if not m or rel['draft'] or m.group(1) in excluded:continue
+                  run=m.group(1);a={x['name']:x for x in rel['assets']}
+                  if run+'.sig' in a and 'sketch-sha256.txt' in a:rows.append((a[run+'.sig']['size'],run,rel['tag_name']))
+          chosen=sorted(rows)[:20]
+          if len(chosen)!=20:raise SystemExit('Insufficient eligible indexes')
+          targets={}
+          def add(name,seq):
+              if len(seq)>=10000:
+                  mh=MinHash(n=0,ksize=31,scaled=1000);mh.add_sequence(seq,force=True);targets[name]=(len(seq),set(mh.hashes))
+          name=None;seq=[]
+          with open('input/contigs.fa') as f:
+              for line in f:
+                  if line.startswith('>'):
+                      if name:add(name,''.join(seq))
+                      name=line[1:].split()[0];seq=[]
+                  else:seq.append(line.strip())
+              if name:add(name,''.join(seq))
+          if len(targets)!=32:raise SystemExit('Unexpected long contig count')
+          with open('results/screen.tsv','w',newline='') as f:
+              out=csv.writer(f,delimiter='\t')
+              out.writerow(['run','contig','contig_bp','query_hashes','shared_hashes','fraction','state'])
+              for size,run,tag in chosen:
+                  print('Processing',run,flush=True); folder=pathlib.Path('input')/run;folder.mkdir()
+                  try:
+                      subprocess.run(['gh','release','download',tag,'--pattern',run+'.sig','--pattern','sketch-sha256.txt','--dir',str(folder)],check=True,timeout=1200)
+                      expected=(folder/'sketch-sha256.txt').read_text().split()[0];h=hashlib.sha256()
+                      with open(folder/(run+'.sig'),'rb') as stream:
+                          for chunk in iter(lambda:stream.read(8*1024*1024),b''):h.update(chunk)
+                      if h.hexdigest()!=expected:raise ValueError('checksum mismatch')
+                      sigs=[s for s in load_file_as_signatures(str(folder/(run+'.sig'))) if s.minhash.ksize==31 and s.minhash.scaled==1000 and s.minhash.moltype=='DNA']
+                      if len(sigs)!=1:raise ValueError('Unexpected signature')
+                      hashes=sigs[0].minhash.hashes
+                      for name,(length,vals) in targets.items():
+                          n=len(vals);k=len(vals.intersection(hashes))
+                          out.writerow([run,name,length,n,k,k/n if n else '', 'verified'])
+                  except Exception as e:
+                      out.writerow([run,'','','','','','ERROR '+str(e)[:200]])
+                  finally:
+                      for p in folder.iterdir():p.unlink()
+                      folder.rmdir()
+                  f.flush()
+          pathlib.Path('results/selection.json').write_text(json.dumps({'eligible':len(rows),'selected':chosen,'strategy':'20 smallest signatures excluding prior pilot runs; not representative','caveat':'shared sampled hashes are not full-contig evidence or a species'},indent=2)+'\n')
+          PY
+      - name: Preserve results
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+          gh release create "long-contig-20-run-screen-$GITHUB_RUN_ID" --target main --title "Long contig cross-sample screen" --notes "Exploratory sketch hash screen; not a species determination." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: long-contig-20-run-screen
+          path: results/
+          retention-days: 90
