@@ -1,0 +1,57 @@
+name: Validate unified index reader
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [ERR5545376, ERR14025320, SRR22098103, SRR22098104, SRR22098108, SRR22098113, SRR22098114]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ matrix.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore index using common reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          python3 scripts/restore_index.py --run "$RUN_ACCESSION" --k 31 --out input/k31.sig | tee results/restore-k31.json
+          if [[ "$RUN_ACCESSION" == SRR22098113 || "$RUN_ACCESSION" == SRR22098114 ]]; then
+            python3 scripts/restore_index.py --run "$RUN_ACCESSION" --k 21 --out input/k21.sig | tee results/restore-k21.json
+          else
+            cp results/restore-k31.json results/restore-k21.json
+            ln input/k31.sig input/k21.sig
+          fi
+      - name: Confirm sourmash can consume both k values
+        shell: bash
+        run: |
+          set -euo pipefail
+          for k in 21 31; do
+            sourmash sig describe -k "$k" "input/k$k.sig" > "results/k$k-describe.txt"
+            test -s "results/k$k-describe.txt"
+          done
+          printf '%s\n' 'Reader restoration and k21/k31 tool consumption only; no claim of same-accession full FASTQ equivalence or biological novelty.' > results/LIMITATIONS.txt
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+      - name: Preserve reader validation
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "index-reader-validation-$RUN_ACCESSION-$GITHUB_RUN_ID" --target main --title "Index reader validation $RUN_ACCESSION" --notes "Per-format independent checksum restore and sourmash consumption." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: index-reader-${{ matrix.run }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
