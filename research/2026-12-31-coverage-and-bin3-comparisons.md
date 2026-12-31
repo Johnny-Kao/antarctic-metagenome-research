@@ -64,3 +64,6 @@ Search full k141_5185 10,003-bp sequence against sourmash NCBI Viruses Jan 2025 
 
 
 Viral reference screening started [run 52924243349](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52924243349) at workflow commit 39c977c7cff67ab75f5cc5e9b087cb8c313b53ba. No result or reference-hit conclusion is established until each of the six searches finishes, and successful terminal status is checked. NCBI viral Jan 2025 is not IMG/VR; documented IMG/VR resource is https://genome.jgi.doe.gov/portal/IMG_VR/IMG_VR.home.html .
+
+
+Viral database run 52924243349 downloaded a 1.4GB ZIP and checked CRC, but failed before analysis because sourmash was invoked by path before GitHub applied GITHUB_PATH. Fixed version path and restarted [52924464046](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52924464046) at commit 5def3d6b615715e790a7f4e27073c1818a6ccac0. No virus-reference results established until success/log validation.
