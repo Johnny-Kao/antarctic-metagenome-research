@@ -56,7 +56,7 @@ jobs:
               if bad:raise SystemExit('ZIP CRC failure '+bad)
               print('ZIP entries:',len(z.namelist()))
           PY
-          sourmash --version > results/sourmash-version.txt 2>&1
+          "$RUNNER_TEMP/sm/bin/sourmash" --version > results/sourmash-version.txt 2>&1
       - name: Search viral references
         shell: bash
         run: |
