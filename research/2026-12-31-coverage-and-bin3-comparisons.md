@@ -80,3 +80,6 @@ Test the 10,003-bp target contig using CheckV 1.0.3 end_to_end and the tool-down
 
 
 CheckV quality workflow [52938446054](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52938446054), workflow commit 9075c8b88027c6c451be4b70fce5948d8ef50736, started; currently preparing tools/input. No quality result yet. IMG/VR has an official bulk download portal and sequence-similarity interface (https://genome.jgi.doe.gov/portal/IMG_VR/IMG_VR.home.html; https://img.jgi.doe.gov/vr), but a usable direct dataset access path and computation cost have not been verified. Do not report an IMG/VR search result until access and query actually succeed.
+
+
+CheckV [run 52938446054](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52938446054) failed after official database downloaded and contamination phase completed: CheckV reported DIAMOND task failure; no quality estimate. Artifact 18318538505 retains the top-level logs but original workflow did not preserve work/output diagnostic files. Retry [52939906731](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52939906731) captures those files; no claim of recovery until inspected. Official JGI guidance describes a login for portal downloads; actual access for the IMG/VR dataset has not been verified, no IMG/VR comparison has been performed.
