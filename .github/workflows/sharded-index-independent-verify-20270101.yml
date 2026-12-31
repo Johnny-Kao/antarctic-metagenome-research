@@ -66,8 +66,8 @@ jobs:
           set -euo pipefail
           gh release download broad-song-186-sketches-20261226 --pattern song-186-reference.zip --pattern reference-sha256.txt --dir input
           test "$(sha256sum input/song-186-reference.zip | cut -d ' ' -f1)" = "$(cut -d ' ' -f1 input/reference-sha256.txt)"
-          /usr/bin/time -v -o results/search-time.txt sourmash search input/k31.sig input/song-186-reference.zip -k 31 --containment --threshold 0.01 -o results/song-hits.csv > results/song-search.log 2>&1
-          printf '%s\n' 'Tool interoperability only; Song reference is incomplete, search hits are not species or novelty calls.' > results/LIMITATIONS.txt
+          /usr/bin/time -v -o results/search-time.txt sourmash search input/k31.sig input/song-186-reference.zip -k 31 --containment --ignore-abundance --threshold 0.01 -o results/song-hits.csv > results/song-search.log 2>&1
+          printf '%s\n' 'Search ignores abundance for compatibility; original abundance remains in the index. Tool interoperability only; Song reference is incomplete, search hits are not species or novelty calls.' > results/LIMITATIONS.txt
           tar -czf verification-results.tar.gz results
           sha256sum verification-results.tar.gz > verification-results-sha256.txt
       - name: Preserve verified results
