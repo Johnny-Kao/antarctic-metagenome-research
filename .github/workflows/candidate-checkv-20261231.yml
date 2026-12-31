@@ -1,0 +1,69 @@
+name: Candidate viral genome quality CheckV
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      IMAGE: quay.io/biocontainers/checkv:1.0.3--pyhdfd78af_0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare verified target and CheckV environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/db results
+          cp research/results/2026-12-28-candidate-followup/samples/k141_5185.fa work/query.fa
+          python3 - <<'PY'
+          import hashlib,pathlib
+          s=''.join(pathlib.Path('work/query.fa').read_text().splitlines()[1:])
+          if len(s)!=10003 or hashlib.sha256(s.encode()).hexdigest()!='91a834171309d73a60294365a706dac01e50121848f4d3e9f606546ec7b69f5d':raise SystemExit('Query integrity failure')
+          PY
+          sha256sum work/query.fa > results/query-file-sha256.txt
+          docker pull "$IMAGE"
+          docker image inspect "$IMAGE" --format '{{json .RepoDigests}}' > results/image-digest.json
+          docker run --rm --entrypoint checkv "$IMAGE" -h > results/checkv-help.txt 2>&1
+          docker run --rm --entrypoint diamond "$IMAGE" version > results/diamond-version.txt 2>&1
+      - name: Download CheckV database
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" --cpus 4 --memory 12g -v "$GITHUB_WORKSPACE/work:/work" --entrypoint checkv "$IMAGE" download_database /work/db > results/database-download.log 2>&1
+          python3 - <<'PY'
+          import pathlib
+          d=pathlib.Path('work/db')
+          found=[p.parent for p in d.rglob('checkv_reps.dmnd')]
+          if len(found)!=1:raise SystemExit('Expected one CheckV genome DB: '+str(found))
+          path=found[0].parent
+          pathlib.Path('work/db-path.txt').write_text(str(path.relative_to('work')))
+          PY
+          (cd work/db && find . -type f -print0 | sort -z | xargs -0 sha256sum) > results/database-files-sha256.txt
+      - name: Estimate viral contig quality
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=$(<work/db-path.txt)
+          /usr/bin/time -v -o results/time.txt docker run --rm --user "$(id -u):$(id -g)" --cpus 4 --memory 12g -v "$GITHUB_WORKSPACE/work:/work" --entrypoint checkv "$IMAGE" end_to_end /work/query.fa /work/output -t 4 -d "/work/$db" > results/checkv.log 2>&1
+          test -s work/output/quality_summary.tsv
+          cp work/output/quality_summary.tsv results/
+          tar -czf results/checkv-output.tar.gz -C work output
+          sha256sum results/checkv-output.tar.gz > results/archive-sha256.txt
+      - name: Publish results
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=()
+          for f in results/*; do test ! -s "$f" || files+=("$f"); done
+          gh release create "candidate-k141-checkv-$GITHUB_RUN_ID" --target main --title "Candidate viral contig CheckV" --notes "Estimated contig quality; not species novelty or biological proof." "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-checkv-quality
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
