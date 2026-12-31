@@ -1,0 +1,64 @@
+name: Build unified 360-run index manifest
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inventory current index assets and their formats
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          gh release download broad-sra-census-v2-20261226 --pattern acquired-normalized-sra-census.tsv --pattern SHA256SUMS.txt --dir input
+          python3 - <<'PY'
+          import hashlib,pathlib
+          m=pathlib.Path('input/SHA256SUMS.txt').read_text().splitlines()
+          vals=[x.split()[0] for x in m if x.split()[-1]=='results/acquired-normalized-sra-census.tsv']
+          if len(vals)!=1 or hashlib.sha256(pathlib.Path('input/acquired-normalized-sra-census.tsv').read_bytes()).hexdigest()!=vals[0]:raise SystemExit('Census checksum failure')
+          PY
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > input/releases.json
+          python3 - <<'PY'
+          import csv,json,pathlib
+          with open('input/acquired-normalized-sra-census.tsv') as f:rows=list(csv.DictReader(f,delimiter='\t'))
+          if len(rows)!=360 or len({r['run_accession'] for r in rows})!=360:raise SystemExit('Unexpected input census')
+          releases={r['tag_name']:r for page in json.load(open('input/releases.json')) for r in page if not r['draft']}
+          pilots={'ERR5545376':'broad-sketch-pilot-ERR5545376-v1','SRR22098112':'broad-sketch-pilot-SRR22098112-v1'}
+          alts={'SRR22098103','SRR22098104','SRR22098108'};sharded={'SRR22098113','SRR22098114'}
+          out=[]
+          for row in rows:
+              run=row['run_accession']
+              if run in pilots:tag=pilots[run];fmt='combined_pilot';expected={run+'.sig','sketch-sha256.txt'}
+              elif run in alts:tag='fast-fasta-sketch-'+run+'-v1';fmt='combined_fasta';expected={run+'.sig','sketch-sha256.txt'}
+              elif run in sharded:tag='broad-sharded-sketch-'+run+'-v1';fmt='split_k_parts';expected={'k21.sig.part000','k31.sig.part000','k21-original-sha256.txt','k31-original-sha256.txt','parts-sha256.txt','validation.json'}
+              else:tag='broad-sketch-'+run+'-v1';fmt='combined';expected={run+'.sig','sketch-sha256.txt'}
+              rel=releases.get(tag);assets={a['name'] for a in rel['assets']} if rel else set()
+              missing=sorted(expected-assets)
+              out.append({'run':run,'sources':row.get('sources',''),'sample_accessions':row.get('sample_accessions',''),'release':tag,'format':fmt,'state':'AVAILABLE' if rel and not missing else 'MISSING_ASSETS','missing':','.join(missing),'validation_note':'Asset inventory only; independent restoration and exact per-run equivalence vary by method'})
+          with open('results/index-manifest.tsv','w',newline='') as f:
+              w=csv.DictWriter(f,fieldnames=list(out[0]),delimiter='\t');w.writeheader();w.writerows(out)
+          counts={}
+          for r in out:counts[r['state']]=counts.get(r['state'],0)+1
+          summary={'runs':len(out),'counts':counts,'format_counts':{v:sum(r['format']==v for r in out) for v in sorted({r['format'] for r in out})},'caveat':'Inventory is not full independent restore or novelty screening.'}
+          pathlib.Path('results/summary.json').write_text(json.dumps(summary,indent=2)+'\n');print(json.dumps(summary,indent=2))
+          PY
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+      - name: Publish manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "index-unified-manifest-$GITHUB_RUN_ID" --target main --title "Unified index asset manifest" --notes "Maps source runs to existing formats and validation caveats." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unified-index-manifest
+          path: results/
+          retention-days: 90
