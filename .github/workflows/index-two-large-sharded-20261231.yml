@@ -1,0 +1,188 @@
+name: Build missing SRA indexes by spot ranges
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  shard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        run: [SRR22098113, SRR22098114]
+        part: [0, 1, 2, 3]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ matrix.run }}
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare hosted runner and tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          if test -d /usr/local/lib/android; then sudo rm -rf /usr/local/lib/android; fi
+          mkdir -p input results
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit python3-venv
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release view "range-sketch-canary-52963521767" >/dev/null
+          gh release download "index-source-info-$RUN_ACCESSION-52963605246" --pattern sra-stat.xml --pattern vdb-info.txt --dir input
+          python3 - <<'PY'
+          import os,xml.etree.ElementTree as E,pathlib,re,json
+          run=os.environ['RUN_ACCESSION']; part=int(os.environ['PART'])
+          expected={'SRR22098113':824263893,'SRR22098114':701437922}[run]
+          r=E.parse('input/sra-stat.xml').getroot()
+          n=int(r.attrib['spot_count']);mates=int(r.attrib['spot_count_mates'])
+          info=pathlib.Path('input/vdb-info.txt').read_text()
+          m=re.search(r'(?m)^SEQ\s*:\s*([0-9,]+)',info)
+          if n!=expected or mates!=n or not m or int(m.group(1).replace(',',''))!=n:raise SystemExit('SRA row metadata mismatch')
+          first=n*part//4+1;last=n*(part+1)//4
+          pathlib.Path('results/range.json').write_text(json.dumps({'run':run,'part':part,'first_inclusive':first,'last_inclusive':last,'total_spots':n,'expected_records':2*(last-first+1)},indent=2)+'\n')
+          with open(os.environ['GITHUB_ENV'],'a') as f:f.write(f'FIRST={first}\nLAST={last}\n')
+          PY
+      - name: Restore and validate source SRA
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "normalized-sra-$RUN_ACCESSION" --json isDraft,assets > input/release-assets.json
+          gh release download "normalized-sra-$RUN_ACCESSION" --pattern parts-sha256.txt --pattern original-sha256.txt --dir input
+          python3 - <<'PY'
+          import json,os,re,shutil,pathlib
+          run=os.environ['RUN_ACCESSION']; d=json.load(open('input/release-assets.json'))
+          if d['isDraft']:raise SystemExit('Source is draft')
+          assets={a['name']:a['size'] for a in d['assets']};parts=[]
+          for line in pathlib.Path('input/parts-sha256.txt').read_text().splitlines():
+              sha,name=line.split(maxsplit=1);name=name.strip().lstrip('*')
+              if not re.fullmatch('[0-9a-f]{64}',sha) or not re.fullmatch(re.escape(run)+r'\.sra\.part[0-9]{3}',name):raise SystemExit('Invalid manifest')
+              if name not in assets:raise SystemExit('Part not in release')
+              parts.append((sha,name))
+          if not parts or [n for _,n in parts]!=[run+'.sra.part'+str(i).zfill(3) for i in range(len(parts))]:raise SystemExit('Parts missing or out of order')
+          size=sum(assets[n] for _,n in parts)
+          if shutil.disk_usage('.').free<size+5_000_000_000:raise SystemExit('Insufficient disk')
+          pathlib.Path('input/parts.list').write_text(''.join(s+' '+n+'\n' for s,n in parts))
+          PY
+          while read -r digest part; do
+            gh release download "normalized-sra-$RUN_ACCESSION" --pattern "$part" --dir input
+            printf '%s  %s\n' "$digest" "input/$part" | sha256sum -c
+            cat "input/$part" >> "input/$RUN_ACCESSION.sra"
+            rm "input/$part"
+          done < input/parts.list
+          (cd input && sha256sum -c original-sha256.txt) | tee results/source-sha256-verified.txt
+          cp input/original-sha256.txt input/parts-sha256.txt results/
+          vdb-validate "input/$RUN_ACCESSION.sra" > results/vdb-validate.log 2>&1
+      - name: Sketch one spot range
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/count.py" <<'PY'
+          import json,sys
+          lines=0
+          while True:
+              b=sys.stdin.buffer.read(1024*1024)
+              if not b:break
+              lines+=b.count(b'\n');sys.stdout.buffer.write(b)
+          if not lines or lines%4:raise SystemExit('Invalid FASTQ')
+          with open('results/records.json','w') as f:json.dump({'records':lines//4},f)
+          PY
+          /usr/bin/time -v -o results/sketch-time.txt bash -o pipefail -c 'fastq-dump "input/$RUN_ACCESSION.sra" -N "$FIRST" -X "$LAST" --split-spot --skip-technical --stdout | python3 "$RUNNER_TEMP/count.py" | sourmash sketch dna -p k=21,k=31,scaled=1000,abund - --name "$RUN_ACCESSION-part$PART" -o results/shard.sig'
+          python3 - <<'PY'
+          import json
+          r=json.load(open('results/range.json'));n=json.load(open('results/records.json'))['records']
+          if n!=r['expected_records']:raise SystemExit(f'Incomplete shard records {n} != {r["expected_records"]}')
+          d=json.load(open('results/shard.sig'));s=[s for e in d for s in e['signatures']]
+          if {x['ksize'] for x in s}!={21,31} or any(not x.get('mins') or len(x['mins'])!=len(x.get('abundances',[])) for x in s):raise SystemExit('Invalid sketch')
+          PY
+          sha256sum results/shard.sig > results/sketch-sha256.txt
+          test "$(stat -c %s results/shard.sig)" -lt 1900000000
+      - name: Publish completed shard
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "index-range-$RUN_ACCESSION-part$PART-v1" --target main --title "Index shard $RUN_ACCESSION part $PART" --notes "Validated spot-range shard; requires all four parts for full run." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: index-range-${{ matrix.run }}-${{ matrix.part }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30
+  merge:
+    needs: shard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [SRR22098113, SRR22098114]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ matrix.run }}
+    steps:
+      - name: Restore and verify all four shards
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          for i in 0 1 2 3; do
+            mkdir -p "input/$i"
+            gh release download "index-range-$RUN_ACCESSION-part$i-v1" --pattern shard.sig --pattern range.json --pattern records.json --pattern sketch-sha256.txt --dir "input/$i"
+          done
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib
+          n={'SRR22098113':824263893,'SRR22098114':701437922}[os.environ['RUN_ACCESSION']]
+          total=0
+          for i in range(4):
+              p=pathlib.Path('input')/str(i);a=json.loads((p/'range.json').read_text());records=json.loads((p/'records.json').read_text())['records']
+              lo=n*i//4+1;hi=n*(i+1)//4
+              if (a['run'],a['part'],a['first_inclusive'],a['last_inclusive'],a['total_spots'])!=(os.environ['RUN_ACCESSION'],i,lo,hi,n):raise SystemExit('Invalid shard interval')
+              if records!=2*(hi-lo+1):raise SystemExit('Shard record mismatch')
+              h=hashlib.sha256()
+              with (p/'shard.sig').open('rb') as f:
+                  for b in iter(lambda:f.read(8*1024*1024),b''):h.update(b)
+              if h.hexdigest()!=(p/'sketch-sha256.txt').read_text().split()[0]:raise SystemExit('Bad shard checksum')
+              total+=records
+          if total!=2*n:raise SystemExit('Incomplete total')
+          pathlib.Path('results/validation.json').write_text(json.dumps({'run':os.environ['RUN_ACCESSION'],'spots':n,'records':total,'parts':4,'status':'range_and_checksum_validated','limitation':'exact full-run equivalence tested only on another canary accession'},indent=2)+'\n')
+          PY
+      - name: Merge compatible abundance sketches
+        shell: bash
+        run: |
+          set -euo pipefail
+          for k in 21 31; do
+            /usr/bin/time -v -o "results/merge-$k-time.txt" sourmash sig merge -k "$k" --dna input/0/shard.sig input/1/shard.sig input/2/shard.sig input/3/shard.sig -o "results/k$k.sig"
+          done
+          python3 - <<'PY'
+          import json
+          for k in (21,31):
+              d=json.load(open(f'results/k{k}.sig'));s=[s for e in d for s in e['signatures']]
+              if len(s)!=1 or s[0]['ksize']!=k or not s[0].get('mins') or len(s[0]['mins'])!=len(s[0].get('abundances',[])):raise SystemExit('Invalid merged signature')
+          PY
+          for k in 21 31; do
+            sha256sum "results/k$k.sig" > "results/k$k-original-sha256.txt"
+            split -b 1800m -d -a 3 "results/k$k.sig" "results/k$k.sig.part"
+            rm "results/k$k.sig"
+          done
+          sha256sum results/*.part* > results/parts-sha256.txt
+      - name: Publish merged run
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "broad-sharded-sketch-$RUN_ACCESSION-v1" --target main --title "Full sharded sketch $RUN_ACCESSION" --notes "All four validated spot ranges merged; k21 and k31 are separate reassemblable assets. Verify checksums; exact full-run equivalence tested on one different accession." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: merged-index-${{ matrix.run }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 30
