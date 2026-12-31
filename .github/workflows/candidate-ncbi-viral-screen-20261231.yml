@@ -1,0 +1,93 @@
+name: Candidate search against NCBI viral genomes
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare viral reference and verified sequences
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work results sequences
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --dir work
+          python3 - <<'PY'
+          import gzip,hashlib,pathlib
+          wanted={'k141_5185','k141_384513','k141_261116','k141_271323','k141_183','k141_78524'}
+          h=hashlib.sha256()
+          with gzip.open('work/final.contigs.fa.gz','rb') as f:
+              for b in iter(lambda:f.read(8*1024*1024),b''):h.update(b)
+          if h.hexdigest()!='57546c966edf3eb76ffb2e4c2fecb824c70079881a3b74de209a75a5882b1f97':raise SystemExit('Assembly checksum mismatch')
+          name=None;seq=[];found=set()
+          def save():
+              if name in wanted:
+                  if name in found:raise SystemExit('Duplicate')
+                  pathlib.Path('sequences/'+name+'.fa').write_text('>'+name+'\n'+''.join(seq)+'\n')
+                  found.add(name)
+          with gzip.open('work/final.contigs.fa.gz','rt') as f:
+              for line in f:
+                  if line.startswith('>'):
+                      if name:save()
+                      name=line[1:].split()[0];seq=[]
+                  else:seq.append(line.strip())
+              if name:save()
+          if found!=wanted:raise SystemExit('Missing '+str(wanted-found))
+          PY
+          sha256sum sequences/*.fa > results/query-sha256.txt
+          url='https://farm.cse.ucdavis.edu/~ctbrown/sourmash-db.new/ncbi-viruses-2025.01/ncbi-viruses-2025.01.dna.k=31.sig.zip'
+          printf '%s\n' "$url" > results/database-url.txt
+          date -u +%FT%TZ > results/database-time.txt
+          curl -fL --retry 4 --retry-all-errors --connect-timeout 30 --max-time 2400 -o work/viral.zip "$url"
+          sha256sum work/viral.zip > results/database-local-sha256.txt
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('work/viral.zip') as z:
+              bad=z.testzip()
+              if bad:raise SystemExit('ZIP CRC failure '+bad)
+              print('ZIP entries:',len(z.namelist()))
+          PY
+          sourmash --version > results/sourmash-version.txt 2>&1
+      - name: Search viral references
+        shell: bash
+        run: |
+          set -euo pipefail
+          for seq in sequences/*.fa; do
+            name=$(basename "$seq" .fa)
+            sourmash sketch dna -p k=31,scaled=50 -o "work/$name.sig" "$seq"
+            /usr/bin/time -v -o "results/$name-time.txt" sourmash search "work/$name.sig" work/viral.zip -k 31 --containment --threshold 0.005 -o "results/$name-hits.csv" > "results/$name-search.log" 2>&1
+          done
+          python3 - <<'PY'
+          import csv,glob,json,os
+          out={}
+          for p in glob.glob('results/*-hits.csv'):
+              with open(p,newline='') as f:rows=list(csv.DictReader(f))
+              out[os.path.basename(p).replace('-hits.csv','')]={'reported_hits':len(rows),'top_hits':rows[:5]}
+          if len(out)!=6:raise SystemExit('Not all searches reported')
+          open('results/summary.json','w').write(json.dumps(out,indent=2)+'\n')
+          print(json.dumps(out,indent=2))
+          PY
+          printf '%s\n' 'NCBI viral genomes indexed in Jan 2025, k31 scaled50 exact-hash containment; not IMG/VR. No hit is not proof of novelty.' > results/LIMITATIONS.txt
+          tar -czf viral-reference-results.tar.gz results sequences
+          sha256sum viral-reference-results.tar.gz > results-archive-sha256.txt
+      - name: Preserve full results
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "candidate-ncbi-viral-screen-$GITHUB_RUN_ID" --target main --title "Candidate NCBI viral genome screen" --notes "Sketch search of Jan 2025 viral records; not a species determination." viral-reference-results.tar.gz results-archive-sha256.txt results/summary.json results/LIMITATIONS.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-viral-reference-screen
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
