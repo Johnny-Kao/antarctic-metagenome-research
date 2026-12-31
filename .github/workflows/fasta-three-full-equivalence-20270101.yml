@@ -109,7 +109,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release create "index-audit-range-$RUN_ACCESSION-part$PART-v1" --target main --title "Index shard $RUN_ACCESSION part $PART" --notes "Validated spot-range shard; requires all four parts for full run." results/*
+          files=()
+          for f in results/*; do test ! -s "$f" || files+=("$f"); done
+          gh release create "index-audit-range-$RUN_ACCESSION-part$PART-v1" --target main --title "Index audit shard $RUN_ACCESSION part $PART" --notes "Range shard for independent equivalence; requires all four parts." "${files[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
