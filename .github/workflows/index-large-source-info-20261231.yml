@@ -1,0 +1,83 @@
+name: Inspect large SRA source row ranges
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [SRR22098113, SRR22098114]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ matrix.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare hosted runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          if test -d /usr/local/lib/android; then sudo rm -rf /usr/local/lib/android; fi
+          mkdir -p input results
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit
+          df -B1 . > results/disk-before.txt
+      - name: Restore and validate source SRA
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "normalized-sra-$RUN_ACCESSION" --json isDraft,assets > input/release-assets.json
+          gh release download "normalized-sra-$RUN_ACCESSION" --pattern parts-sha256.txt --pattern original-sha256.txt --dir input
+          python3 - <<'PY'
+          import json,os,re,shutil,pathlib
+          run=os.environ['RUN_ACCESSION']; d=json.load(open('input/release-assets.json'))
+          if d['isDraft']:raise SystemExit('Source is draft')
+          assets={a['name']:a['size'] for a in d['assets']};parts=[]
+          for line in pathlib.Path('input/parts-sha256.txt').read_text().splitlines():
+              sha,name=line.split(maxsplit=1);name=name.strip().lstrip('*')
+              if not re.fullmatch('[0-9a-f]{64}',sha) or not re.fullmatch(re.escape(run)+r'\.sra\.part[0-9]{3}',name):raise SystemExit('Invalid manifest')
+              if name not in assets:raise SystemExit('Part not in release')
+              parts.append((sha,name))
+          if not parts or [n for _,n in parts]!=[run+'.sra.part'+str(i).zfill(3) for i in range(len(parts))]:raise SystemExit('Parts missing or out of order')
+          size=sum(assets[n] for _,n in parts)
+          if shutil.disk_usage('.').free<size+5_000_000_000:raise SystemExit('Insufficient disk')
+          pathlib.Path('input/parts.list').write_text(''.join(s+' '+n+'\n' for s,n in parts))
+          PY
+          while read -r digest part; do
+            gh release download "normalized-sra-$RUN_ACCESSION" --pattern "$part" --dir input
+            printf '%s  %s\n' "$digest" "input/$part" | sha256sum -c
+            cat "input/$part" >> "input/$RUN_ACCESSION.sra"
+            rm "input/$part"
+          done < input/parts.list
+          (cd input && sha256sum -c original-sha256.txt) | tee results/source-sha256-verified.txt
+          cp input/original-sha256.txt input/parts-sha256.txt results/
+          vdb-validate "input/$RUN_ACCESSION.sra" > results/vdb-validate.log 2>&1
+      - name: Read authoritative source metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          vdb-dump --info "$GITHUB_WORKSPACE/input/$RUN_ACCESSION.sra" > results/vdb-info.txt 2>&1
+          sra-stat --meta --xml "$GITHUB_WORKSPACE/input/$RUN_ACCESSION.sra" > results/sra-stat.xml 2>results/sra-stat.log
+          curl -fsSL --retry 3 --max-time 120 "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=$RUN_ACCESSION&result=read_run&fields=run_accession,read_count,base_count,library_layout" > results/ena.tsv
+          cp input/parts-sha256.txt input/original-sha256.txt results/
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+      - name: Preserve metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=()
+          for f in results/*; do test ! -s "$f" || files+=("$f"); done
+          gh release create "index-source-info-$RUN_ACCESSION-$GITHUB_RUN_ID" --target main --title "SRA source metadata $RUN_ACCESSION" --notes "Verified SRA metadata; no new sketch." "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: index-source-info-${{ matrix.run }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
