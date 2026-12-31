@@ -25,6 +25,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/sm"
           "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
           echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/sm/bin:$PATH"
           gh release download "broad-sharded-sketch-$RUN_ACCESSION-v1" --pattern '*.part*' --pattern '*original-sha256.txt' --pattern parts-sha256.txt --pattern validation.json --dir input
           python3 - <<'PY'
           import hashlib,json,pathlib,re
