@@ -48,12 +48,14 @@ jobs:
           set -euo pipefail
           docker run --rm -u 0 --cpus 4 --memory 12g -v "$GITHUB_WORKSPACE/work:/app" "$IMAGE" download-database /app > results/database-download.log 2>&1
           test -d work/genomad_db
+          sudo chmod -R a+rX work/genomad_db
           (cd work/genomad_db && find . -type f -print0 | sort -z | xargs -0 sha256sum) > results/database-files-sha256.txt
       - name: Classify candidate sequences
         shell: bash
         run: |
           set -euo pipefail
           /usr/bin/time -v -o results/time.txt docker run --rm -u 0 --cpus 4 --memory 12g -v "$GITHUB_WORKSPACE/work:/app" "$IMAGE" end-to-end --cleanup --splits 8 --threads 4 /app/contigs.fa /app/output /app/genomad_db > results/genomad.log 2>&1
+          sudo chmod -R a+rX work/output
           tar -czf results/genomad-output.tar.gz -C work output
           sha256sum results/genomad-output.tar.gz > results/output-sha256.txt
           printf '%s\n' 'Classification is predictive, may be inconclusive, not evidence of a new species or a definitive source.' > results/LIMITATIONS.txt
