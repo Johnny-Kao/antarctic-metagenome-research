@@ -1,0 +1,70 @@
+name: Audit three recovered FASTA sketches
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify signatures and independent metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          export PATH="$RUNNER_TEMP/sm/bin:$PATH"
+          sourmash --version > results/sourmash-version.txt 2>&1
+          for run in SRR22098103 SRR22098104 SRR22098108; do
+            mkdir -p "work/$run"
+            gh release download "fast-fasta-sketch-$run-v1" --pattern "$run.sig" --pattern sketch-sha256.txt --pattern stream-counts.json --pattern context.json --pattern restored-source-check.txt --pattern restored-vdb-check.txt --dir "work/$run"
+            curl -fsSL --retry 3 --connect-timeout 20 --max-time 120 "https://www.ebi.ac.uk/ena/portal/api/filereport?accession=$run&result=read_run&fields=run_accession,read_count,base_count,library_layout" -o "work/$run/ena.tsv"
+            RUN="$run" python3 - <<'PY'
+          import csv,hashlib,json,os,pathlib
+          from sourmash import load_file_as_signatures
+          run=os.environ['RUN'];p=pathlib.Path('work')/run
+          h=hashlib.sha256()
+          with (p/(run+'.sig')).open('rb') as f:
+              for b in iter(lambda:f.read(8*1024*1024),b''):h.update(b)
+          expected=(p/'sketch-sha256.txt').read_text().split()[0]
+          if h.hexdigest()!=expected:raise SystemExit('Signature checksum mismatch')
+          sigs=list(load_file_as_signatures(str(p/(run+'.sig'))))
+          found={}
+          for s in sigs:
+              m=s.minhash
+              if m.ksize not in (21,31) or m.scaled!=1000 or m.moltype!='DNA' or not m.track_abundance:raise SystemExit('Wrong sketch parameters')
+              if m.ksize in found or not len(m.hashes):raise SystemExit('Duplicate or empty signature')
+              found[m.ksize]=len(m.hashes)
+          if set(found)!={21,31}:raise SystemExit('Missing signature')
+          with (p/'ena.tsv').open() as f:rows=list(csv.DictReader(f,delimiter='\t'))
+          if len(rows)!=1 or rows[0]['run_accession']!=run or rows[0]['library_layout']!='PAIRED':raise SystemExit('ENA layout unresolved')
+          n=int(json.loads((p/'stream-counts.json').read_text())['records'])
+          reported=int(rows[0]['read_count'])
+          if n!=2*reported:raise SystemExit(f'Count discrepancy: {n} vs 2*{reported}')
+          status={'run':run,'signature_sha256':h.hexdigest(),'kmer_hash_counts':found,'ena_reported_read_count':reported,'fasta_records':n,'status':'CHECKSUM_AND_METADATA_COUNT_CONSISTENT','limitations':'ENA count/paired relation is metadata consistency, not full per-read equality or full sketch equivalence'}
+          pathlib.Path('results/'+run+'.json').write_text(json.dumps(status,indent=2)+'\n')
+          pathlib.Path('results/'+run+'-ena.tsv').write_text((p/'ena.tsv').read_text())
+          print(json.dumps(status))
+          PY
+            rm "work/$run/$run.sig"
+          done
+          date -u +%FT%TZ > results/audited-at-utc.txt
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+      - name: Publish audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "fasta-index-audit-$GITHUB_RUN_ID" --target main --title "Three FASTA index audit" --notes "Checksum and metadata count consistency; not full FASTQ sketch equivalence." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: three-fasta-index-audit
+          path: results/
+          retention-days: 90
