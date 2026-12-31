@@ -65,7 +65,7 @@ jobs:
               parts.append((sha,name))
           if not parts or [n for _,n in parts]!=[run+'.sra.part'+str(i).zfill(3) for i in range(len(parts))]:raise SystemExit('Parts missing or out of order')
           size=sum(assets[n] for _,n in parts)
-          if shutil.disk_usage('.').free<size+5_000_000_000:raise SystemExit('Insufficient disk')
+          if shutil.disk_usage('.').free<size+10_000_000_000:raise SystemExit('Insufficient disk')
           pathlib.Path('input/parts.list').write_text(''.join(s+' '+n+'\n' for s,n in parts))
           PY
           while read -r digest part; do
