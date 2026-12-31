@@ -1,0 +1,83 @@
+name: Verify and integrate two sharded indexes
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [SRR22098113, SRR22098114]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ACCESSION: ${{ matrix.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Independently restore and validate sketch assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download "broad-sharded-sketch-$RUN_ACCESSION-v1" --pattern '*.part*' --pattern '*original-sha256.txt' --pattern parts-sha256.txt --pattern validation.json --dir input
+          python3 - <<'PY'
+          import hashlib,json,pathlib,re
+          d=pathlib.Path('input');m=json.loads((d/'validation.json').read_text())
+          if m.get('run')!=__import__('os').environ['RUN_ACCESSION'] or m.get('status')!='range_and_checksum_validated':raise SystemExit('Wrong validation manifest')
+          records={}
+          for line in (d/'parts-sha256.txt').read_text().splitlines():
+              digest,name=line.split(maxsplit=1);name=pathlib.Path(name.strip().lstrip('*')).name
+              if not re.fullmatch(r'k(21|31)\.sig\.part[0-9]{3}',name) or name in records:raise SystemExit('Invalid part manifest')
+              records[name]=digest
+          for k in (21,31):
+              parts=sorted(n for n in records if n.startswith(f'k{k}.sig.part'))
+              if parts!=[f'k{k}.sig.part{i:03d}' for i in range(len(parts))] or not parts:raise SystemExit('Missing part')
+              h=hashlib.sha256()
+              with (d/f'k{k}.sig').open('wb') as out:
+                  for part in parts:
+                      x=hashlib.sha256()
+                      with (d/part).open('rb') as f:
+                          for b in iter(lambda:f.read(8*1024*1024),b''):x.update(b);h.update(b);out.write(b)
+                      if x.hexdigest()!=records[part]:raise SystemExit('Part checksum mismatch')
+              if h.hexdigest()!=(d/f'k{k}-original-sha256.txt').read_text().split()[0]:raise SystemExit('Reassembled checksum mismatch')
+              for part in parts:(d/part).unlink()
+          PY
+          sourmash --version > results/sourmash-version.txt 2>&1
+          for k in 21 31; do sourmash sig describe "input/k$k.sig" > "results/k$k-describe.txt"; done
+          python3 - <<'PY'
+          import json,pathlib
+          out={}
+          for k in (21,31):
+              d=json.load(open(f'input/k{k}.sig'));s=[x for e in d for x in e['signatures']]
+              if len(s)!=1 or s[0]['ksize']!=k or s[0].get('molecule')!='DNA' or not s[0].get('mins') or len(s[0]['mins'])!=len(s[0].get('abundances',[])):raise SystemExit('Invalid merged sketch')
+              out[str(k)]={'hashes':len(s[0]['mins']),'max_hash':s[0]['max_hash']}
+          pathlib.Path('results/verification.json').write_text(json.dumps({'run':__import__('os').environ['RUN_ACCESSION'],'state':'INDEPENDENT_RESTORE_PASS','signatures':out,'limitations':'source range metadata checks and canary are not same-accession full-run equivalence'},indent=2)+'\n')
+          PY
+      - name: Test use by existing reference search
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download broad-song-186-sketches-20261226 --pattern song-186-reference.zip --pattern reference-sha256.txt --dir input
+          test "$(sha256sum input/song-186-reference.zip | cut -d ' ' -f1)" = "$(cut -d ' ' -f1 input/reference-sha256.txt)"
+          /usr/bin/time -v -o results/search-time.txt sourmash search input/k31.sig input/song-186-reference.zip -k 31 --containment --threshold 0.01 -o results/song-hits.csv > results/song-search.log 2>&1
+          printf '%s\n' 'Tool interoperability only; Song reference is incomplete, search hits are not species or novelty calls.' > results/LIMITATIONS.txt
+          tar -czf verification-results.tar.gz results
+          sha256sum verification-results.tar.gz > verification-results-sha256.txt
+      - name: Preserve verified results
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "sharded-index-verification-$RUN_ACCESSION-$GITHUB_RUN_ID" --target main --title "Independent sharded index validation $RUN_ACCESSION" --notes "Restore, checksum and reference-search interoperability; no full-run equivalence claim." verification-results.tar.gz verification-results-sha256.txt results/verification.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sharded-index-verification-${{ matrix.run }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
