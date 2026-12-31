@@ -67,3 +67,8 @@ Viral reference screening started [run 52924243349](https://github.com/Johnny-Ka
 
 
 Viral database run 52924243349 downloaded a 1.4GB ZIP and checked CRC, but failed before analysis because sourmash was invoked by path before GitHub applied GITHUB_PATH. Fixed version path and restarted [52924464046](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52924464046) at commit 5def3d6b615715e790a7f4e27073c1818a6ccac0. No virus-reference results established until success/log validation.
+
+
+## NCBI viral reference sketch screen result
+
+[Run 52924464046](https://github.com/Johnny-Kao/antarctic-metagenome-research/actions/runs/52924464046) succeeded, with [archived results](https://github.com/Johnny-Kao/antarctic-metagenome-research/releases/tag/candidate-ncbi-viral-screen-52924464046). Under sourmash k31 scaled=50 query containment threshold 0.005, target k141_5185 reported zero reference hits. Of five coverage-ranked other contigs, k141_183 reported 2 low-containment hits (~1.16%) and k141_271323 reported 1 (~0.76%); the other three reported zero. These are sampled exact k-mer similarity signals, not whole-sequence alignment, genome-wide identity or viral species decisions; independent read links to the five were not found. Query searches are against the sourmash NCBI virus January 2025 collection only, not IMG/VR or later data, and can miss divergent sequences. A locally computed SHA-256 and ZIP CRC are recorded, with no independently supplied expected digest checked. No-hit does not prove new virus. Target is a virus-like sequence prediction, not a complete or novel genome.
