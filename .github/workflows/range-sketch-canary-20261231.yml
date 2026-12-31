@@ -1,0 +1,91 @@
+name: Validate spot-range sketch merging
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore verified SRA and whole-run reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit python3-venv
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download normalized-sra-ERR5545376 --pattern 'ERR5545376.sra.part*' --pattern parts-sha256.txt --pattern original-sha256.txt --dir input
+          (cd input && sha256sum -c parts-sha256.txt)
+          cat input/ERR5545376.sra.part* > input/ERR5545376.sra
+          (cd input && sha256sum -c original-sha256.txt)
+          vdb-validate input/ERR5545376.sra > results/vdb-validate.log 2>&1
+          gh release download broad-sketch-pilot-ERR5545376-v1 --pattern ERR5545376.sig --pattern sketch-sha256.txt --pattern fastq-counts.json --dir input
+          expected=$(cut -d ' ' -f1 input/sketch-sha256.txt)
+          test "$(sha256sum input/ERR5545376.sig | cut -d ' ' -f1)" = "$expected"
+          cp input/original-sha256.txt input/sketch-sha256.txt input/fastq-counts.json results/
+      - name: Produce two inclusive spot-range sketches
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/count.py" <<'PY'
+          import json,os,sys
+          lines=0
+          while True:
+              b=sys.stdin.buffer.read(1024*1024)
+              if not b:break
+              lines+=b.count(b'\n')
+              sys.stdout.buffer.write(b)
+          if not lines or lines%4:raise SystemExit('Invalid FASTQ stream')
+          with open('results/records-'+os.environ['SHARD']+'.json','w') as f:json.dump({'records':lines//4},f)
+          PY
+          for item in '1:1:9875606' '2:9875607:19751212'; do
+            IFS=: read -r SHARD FIRST LAST <<< "$item"
+            export SHARD FIRST LAST
+            printf '%s\t%s\t%s\n' "$SHARD" "$FIRST" "$LAST" >> results/ranges.tsv
+            /usr/bin/time -v -o "results/time-$SHARD.txt" bash -o pipefail -c 'fastq-dump input/ERR5545376.sra -N "$FIRST" -X "$LAST" --split-spot --skip-technical --stdout | python3 "$RUNNER_TEMP/count.py" | sourmash sketch dna -p k=21,k=31,scaled=1000,abund - --name "$SHARD" -o "results/shard-$SHARD.sig"'
+          done
+      - name: Merge and verify exact equivalence
+        shell: bash
+        run: |
+          set -euo pipefail
+          for k in 21 31; do
+            sourmash sig merge -k "$k" --dna results/shard-1.sig results/shard-2.sig -o "results/merged-$k.sig"
+          done
+          python3 - <<'PY'
+          import json,pathlib
+          def sk(p):
+              return {s['ksize']:(s['mins'],s.get('abundances'),s.get('max_hash')) for e in json.load(open(p)) for s in e['signatures']}
+          ref=sk('input/ERR5545376.sig')
+          if set(ref)!={21,31}:raise SystemExit('Unexpected baseline')
+          for k in (21,31):
+              m=sk(f'results/merged-{k}.sig')
+              if set(m)!={k} or m[k]!=ref[k]:raise SystemExit('Hash or abundance mismatch for k='+str(k))
+          counts=json.load(open('input/fastq-counts.json'))
+          expected=sum(x['records'] for x in counts)
+          observed=sum(json.load(open(f'results/records-{i}.json'))['records'] for i in (1,2))
+          if observed!=expected:raise SystemExit(f'Record mismatch {observed} != {expected}')
+          pathlib.Path('results/equivalence.txt').write_text(f'PASS: disjoint ranges 1..19751212; {observed} records; merged k21 and k31 hashes and abundances match baseline exactly. Only this run tested.\n')
+          print(pathlib.Path('results/equivalence.txt').read_text())
+          PY
+          sha256sum results/* > SHA256SUMS.txt
+          mv SHA256SUMS.txt results/
+      - name: Publish evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "range-sketch-canary-$GITHUB_RUN_ID" --target main --title "Spot-range sketch equivalence" --notes "Single canary equivalence; production ranges require independent SRA row count." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: range-sketch-canary
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
