@@ -1,0 +1,215 @@
+name: Sharded ACE candidate read validation
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  RUN_ACCESSION: ERR14025312
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      spots: ${{ steps.meta.outputs.spots }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools and verify whole assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit minimap2 samtools metabat
+          dpkg-query -W sra-toolkit minimap2 samtools metabat > results/tool-versions.txt
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir input
+          gzip -dc input/final.contigs.fa.gz > input/contigs.fa
+          test "$(sha256sum input/contigs.fa | cut -d ' ' -f1)" = 57546c966edf3eb76ffb2e4c2fecb824c70079881a3b74de209a75a5882b1f97
+          sha256sum input/contigs.fa > results/assembly-sha256.txt
+      - name: Restore and validate source SRA
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "normalized-sra-$RUN_ACCESSION" --json isDraft,assets > input/release-assets.json
+          gh release download "normalized-sra-$RUN_ACCESSION" --pattern parts-sha256.txt --pattern original-sha256.txt --dir input
+          python3 - <<'PY'
+          import json,os,re,shutil,pathlib
+          run=os.environ['RUN_ACCESSION']; d=json.load(open('input/release-assets.json'))
+          if d['isDraft']:raise SystemExit('Source is draft')
+          assets={a['name']:a['size'] for a in d['assets']};parts=[]
+          for line in pathlib.Path('input/parts-sha256.txt').read_text().splitlines():
+              sha,name=line.split(maxsplit=1);name=name.strip().lstrip('*')
+              if not re.fullmatch('[0-9a-f]{64}',sha) or not re.fullmatch(re.escape(run)+r'\.sra\.part[0-9]{3}',name):raise SystemExit('Invalid manifest')
+              if name not in assets:raise SystemExit('Part not in release')
+              parts.append((sha,name))
+          if not parts or [n for _,n in parts]!=[run+'.sra.part'+str(i).zfill(3) for i in range(len(parts))]:raise SystemExit('Parts missing or out of order')
+          size=sum(assets[n] for _,n in parts)
+          if shutil.disk_usage('.').free<size+5_000_000_000:raise SystemExit('Insufficient disk')
+          pathlib.Path('input/parts.list').write_text(''.join(s+' '+n+'\n' for s,n in parts))
+          PY
+          while read -r digest part; do
+            gh release download "normalized-sra-$RUN_ACCESSION" --pattern "$part" --dir input
+            printf '%s  %s\n' "$digest" "input/$part" | sha256sum -c
+            cat "input/$part" >> "input/$RUN_ACCESSION.sra"
+            rm "input/$part"
+          done < input/parts.list
+          (cd input && sha256sum -c original-sha256.txt) | tee results/source-sha256-verified.txt
+          cp input/original-sha256.txt input/parts-sha256.txt results/
+          vdb-validate "input/$RUN_ACCESSION.sra" > results/vdb-validate.log 2>&1
+      - name: Determine validated spot count
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          sra-stat --meta --xml "$PWD/input/$RUN_ACCESSION.sra" > results/sra-stat.xml 2>results/sra-stat.log
+          vdb-dump "$PWD/input/$RUN_ACCESSION.sra" --info > results/vdb-info.txt
+          python3 - <<'PY'
+          import os,xml.etree.ElementTree as E,re,pathlib,json
+          r=E.parse('results/sra-stat.xml').getroot()
+          n=int(r.attrib['spot_count']); mates=int(r.attrib['spot_count_mates'])
+          m=re.search(r'(?m)^SEQ\s*:\s*([0-9,]+)',pathlib.Path('results/vdb-info.txt').read_text())
+          if n<=0 or mates!=n or not m or int(m.group(1).replace(',',''))!=n:
+              raise SystemExit('SRA metadata does not establish fully paired spot ranges')
+          pathlib.Path('results/metadata.json').write_text(json.dumps({'run':os.environ['RUN_ACCESSION'],'spots':n,'paired_spots':mates},indent=2)+'\n')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:f.write(f'spots={n}\n')
+          print('Validated paired spots:',n,flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ace-source-metadata
+          path: results/
+  shard:
+    needs: metadata
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      PART: ${{ matrix.part }}
+      SPOTS: ${{ needs.metadata.outputs.spots }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools and verify whole assembly
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends sra-toolkit minimap2 samtools metabat
+          dpkg-query -W sra-toolkit minimap2 samtools metabat > results/tool-versions.txt
+          gh release download pilot-wa075-megahit-monitor-v1 --pattern final.contigs.fa.gz --pattern contigs-sha256.txt --dir input
+          gzip -dc input/final.contigs.fa.gz > input/contigs.fa
+          test "$(sha256sum input/contigs.fa | cut -d ' ' -f1)" = 57546c966edf3eb76ffb2e4c2fecb824c70079881a3b74de209a75a5882b1f97
+          sha256sum input/contigs.fa > results/assembly-sha256.txt
+      - name: Restore and validate source SRA
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "normalized-sra-$RUN_ACCESSION" --json isDraft,assets > input/release-assets.json
+          gh release download "normalized-sra-$RUN_ACCESSION" --pattern parts-sha256.txt --pattern original-sha256.txt --dir input
+          python3 - <<'PY'
+          import json,os,re,shutil,pathlib
+          run=os.environ['RUN_ACCESSION']; d=json.load(open('input/release-assets.json'))
+          if d['isDraft']:raise SystemExit('Source is draft')
+          assets={a['name']:a['size'] for a in d['assets']};parts=[]
+          for line in pathlib.Path('input/parts-sha256.txt').read_text().splitlines():
+              sha,name=line.split(maxsplit=1);name=name.strip().lstrip('*')
+              if not re.fullmatch('[0-9a-f]{64}',sha) or not re.fullmatch(re.escape(run)+r'\.sra\.part[0-9]{3}',name):raise SystemExit('Invalid manifest')
+              if name not in assets:raise SystemExit('Part not in release')
+              parts.append((sha,name))
+          if not parts or [n for _,n in parts]!=[run+'.sra.part'+str(i).zfill(3) for i in range(len(parts))]:raise SystemExit('Parts missing or out of order')
+          size=sum(assets[n] for _,n in parts)
+          if shutil.disk_usage('.').free<size+5_000_000_000:raise SystemExit('Insufficient disk')
+          pathlib.Path('input/parts.list').write_text(''.join(s+' '+n+'\n' for s,n in parts))
+          PY
+          while read -r digest part; do
+            gh release download "normalized-sra-$RUN_ACCESSION" --pattern "$part" --dir input
+            printf '%s  %s\n' "$digest" "input/$part" | sha256sum -c
+            cat "input/$part" >> "input/$RUN_ACCESSION.sra"
+            rm "input/$part"
+          done < input/parts.list
+          (cd input && sha256sum -c original-sha256.txt) | tee results/source-sha256-verified.txt
+          cp input/original-sha256.txt input/parts-sha256.txt results/
+          vdb-validate "input/$RUN_ACCESSION.sra" > results/vdb-validate.log 2>&1
+      - name: Map full-assembly reference for one spot range
+        shell: bash
+        run: |
+          set -euo pipefail
+          FIRST=$((SPOTS*PART/8+1))
+          LAST=$((SPOTS*(PART+1)/8))
+          export FIRST LAST
+          printf 'Range %s–%s of %s spots\n' "$FIRST" "$LAST" "$SPOTS"
+          printf 'k141_5185\t0\t10003\n' > input/target.bed
+          /usr/bin/time -v -o results/mapping-time.txt bash -o pipefail -c 'fastq-dump "input/$RUN_ACCESSION.sra" -N "$FIRST" -X "$LAST" --split-spot --skip-technical --stdout 2>results/fastq-dump.log | python3 scripts/count_fastq_stream.py | minimap2 -t 4 -ax sr input/contigs.fa - 2> >(tee results/minimap2.log >&2) | samtools view -b -L input/target.bed - | samtools sort -@ 2 -o input/target.bam -'
+          samtools index input/target.bam
+          samtools depth -aa -Q 20 -r k141_5185 input/target.bam > results/target-depth.tsv
+          python3 - <<'PY'
+          import json,os,pathlib
+          lo=int(os.environ['FIRST']);hi=int(os.environ['LAST']);part=int(os.environ['PART']);n=int(os.environ['SPOTS'])
+          records=json.loads(pathlib.Path('results/records.json').read_text())['records']
+          if records!=2*(hi-lo+1):raise SystemExit(f'Incomplete spot range: {records} records')
+          lines=pathlib.Path('results/target-depth.tsv').read_text().splitlines()
+          if len(lines)!=10003:raise SystemExit(f'Unexpected target length: {len(lines)}')
+          pathlib.Path('results/range.json').write_text(json.dumps({'part':part,'first':lo,'last':hi,'spots':n,'records':records},indent=2)+'\n')
+          PY
+          (cd results && sha256sum range.json records.json target-depth.tsv > SHA256SUMS.txt)
+      - name: Publish verified shard
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "ace-candidate-depth-part$PART-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --target "$GITHUB_SHA" --title "ACE candidate depth shard $PART" --notes "Range-limited reads, whole-assembly mapping; not a full-sample result." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ace-shard-${{ matrix.part }}
+          path: results/
+  combine:
+    needs: [metadata, shard]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SPOTS: ${{ needs.metadata.outputs.spots }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ace-shard-*
+          path: input/parts
+      - name: Verify intervals and combine per-base depth
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          for i in 0 1 2 3 4 5 6 7; do (cd "input/parts/ace-shard-$i" && sha256sum -c SHA256SUMS.txt); done
+          python3 - <<'PY'
+          import json,os,pathlib
+          n=int(os.environ['SPOTS']); depth=[0]*10003; records=0
+          for i in range(8):
+              p=pathlib.Path(f'input/parts/ace-shard-{i}')
+              r=json.loads((p/'range.json').read_text())
+              lo=n*i//8+1;hi=n*(i+1)//8
+              if (r['part'],r['first'],r['last'],r['spots'],r['records'])!=(i,lo,hi,n,2*(hi-lo+1)):raise SystemExit('Range or count mismatch')
+              records+=r['records']
+              lines=(p/'target-depth.tsv').read_text().splitlines()
+              if len(lines)!=10003:raise SystemExit('Bad target size')
+              for j,line in enumerate(lines):
+                  contig,pos,value=line.split()
+                  if contig!='k141_5185' or int(pos)!=j+1:raise SystemExit('Bad coordinate')
+                  depth[j]+=int(value)
+          if records!=2*n:raise SystemExit('Bad total records')
+          with open('results/target-depth-mapq20.tsv','w') as f:
+              for j,d in enumerate(depth,1):f.write(f'k141_5185\t{j}\t{d}\n')
+          summary={'run':'ERR14025312','target':'k141_5185','positions':len(depth),'spots':n,'records':records,'covered_at_least_1x':sum(x>=1 for x in depth),'covered_at_least_5x':sum(x>=5 for x in depth),'mean_depth':sum(depth)/len(depth),'min_mapping_quality':20,'parts':8,'limitations':'Full-assembly reference competition only; same-sample full-vs-sharded mapping equivalence has not been separately established.'}
+          pathlib.Path('results/target-breadth.json').write_text(json.dumps(summary,indent=2)+'\n')
+          print(json.dumps(summary))
+          PY
+          (cd results && sha256sum target-depth-mapq20.tsv target-breadth.json > SHA256SUMS.txt)
+          gh release create "candidate-ace-sharded-depth-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --target "$GITHUB_SHA" --title "ACE candidate full sample depth" --notes "Eight validated spot ranges; exploratory full-assembly-reference mapping, not species identification." results/*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ace-combined-depth
+          path: results/
