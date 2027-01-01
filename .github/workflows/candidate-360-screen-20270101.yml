@@ -1,0 +1,58 @@
+name: Screen candidate across all 360 indexes
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  screen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source, inventory and tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p input results
+          python3 -m venv "$RUNNER_TEMP/sm"
+          "$RUNNER_TEMP/sm/bin/pip" -q install sourmash==4.9.4
+          echo "$RUNNER_TEMP/sm/bin" >> "$GITHUB_PATH"
+          gh release download index-unified-manifest-53040512280 --pattern index-manifest.tsv --pattern SHA256SUMS.txt --dir input
+          python3 - <<'PY'
+          import hashlib,pathlib
+          f=pathlib.Path('input/index-manifest.tsv')
+          checks=pathlib.Path('input/SHA256SUMS.txt').read_text().splitlines()
+          expected=[x.split()[0] for x in checks if x.split()[-1].endswith('index-manifest.tsv')]
+          if len(expected)!=1 or hashlib.sha256(f.read_bytes()).hexdigest()!=expected[0]:raise SystemExit('manifest checksum failure')
+          print('Verified manifest',expected[0])
+          PY
+      - name: Screen shard and retain every outcome
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/candidate_360_screen.py --shard "$SHARD"
+      - name: Publish shard
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d results ]] && compgen -G 'results/*' > /dev/null; then
+            sha256sum results/* > SHA256SUMS.txt
+            mv SHA256SUMS.txt results/
+            gh release create "candidate-360-screen-${SHARD}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --target "$GITHUB_SHA" --title "Candidate 360 screen shard ${SHARD}" --notes "Exploratory k31 sketch overlap; see per-run status and limitations." results/*
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-360-screen-${{ matrix.shard }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 90
